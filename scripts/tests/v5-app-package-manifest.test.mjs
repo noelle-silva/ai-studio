@@ -7,11 +7,12 @@ import {
   loadAppConfig,
   normalizeV5AppBuildConfig,
   normalizeV5AppManifest,
+  rootDir,
 } from '../lib/v5-app-package-manifest.mjs'
 
-test('应用清单源位于协议目录且可完整装载', async () => {
+test('应用清单源位于仓库根目录且可完整装载', async () => {
   assert.equal(existsSync(V5_APP_MANIFEST_PATH), true)
-  assert.equal(path.basename(path.dirname(V5_APP_MANIFEST_PATH)), '.fast-window-dev-protocol')
+  assert.equal(V5_APP_MANIFEST_PATH, path.join(rootDir, 'fw-app.json'))
 
   const config = await loadAppConfig()
   assert.equal(config.id, 'ai-studio')

@@ -8,8 +8,13 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 
 const SUFFIX_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
-function emit(payload, exitCode) {
+// 面向 eucli-run 的原始输出契约：stdout 只写一行紧凑 JSON，错误一律走 stderr。
+function emitLine(payload) {
   process.stdout.write(`${JSON.stringify(payload)}\n`)
+}
+
+function emit(payload, exitCode) {
+  emitLine(payload)
   process.exit(exitCode)
 }
 
@@ -19,6 +24,11 @@ function ok(data) {
 
 function fail(reason) {
   emit({ status: 'failed', reason: String(reason || '未知错误') }, 1)
+}
+
+function failPackage(reason) {
+  process.stderr.write(`[cf-adapter] package 失败: ${String(reason || '未知错误')}\n`)
+  process.exitCode = 1
 }
 
 function requireEnv(name) {
@@ -949,6 +959,91 @@ async function cmdTest() {
   }
 }
 
+async function cmdPackage() {
+  const worktree = requireEnv('EUCLI_CF_WORKTREE')
+  const buildDir = requireEnv('EUCLI_CF_BUILD_DIR')
+  const depsDir = requireEnv('EUCLI_CF_DEPS_DIR')
+  const depsStore = requireEnv('EUCLI_CF_DEPS_STORE')
+
+  for (const dir of [
+    depsDir,
+    path.join(depsStore, 'npm'),
+    path.join(depsStore, 'nm-cache'),
+    path.join(depsStore, 'go', 'pkg', 'mod'),
+    path.join(depsStore, 'go', 'build-cache'),
+    path.join(depsStore, 'cargo'),
+  ]) {
+    await fsp.mkdir(dir, { recursive: true })
+  }
+
+  // 依赖与 verify 共用同一份空间级快照，锁文件一致时直接挂载。
+  await ensureNodeModulesCached(worktree, depsStore, depsDir, toolchainEnv(depsStore))
+
+  // 发布产物全部落在当前分支自己的构建区内，与 verify 的快速档位彻底隔离。
+  const releaseCargoTargetDir = path.join(buildDir, 'release-cargo-target')
+  const releaseStageDir = path.join(buildDir, 'release-stage')
+  const releasePackageDir = path.join(releaseStageDir, 'package')
+  const releaseOutDir = path.join(buildDir, 'release-out')
+
+  // 真实 Release 档位：显式关闭 fastVerify 降级变量，仅保留共享缓存与 rust-lld。
+  const releaseEnv = toolchainEnv(depsStore, releaseCargoTargetDir, { fastVerify: false })
+  const lineSnap = snapshotLineEndingFiles(worktree)
+
+  try {
+    await spawnCmd('npm', ['run', 'build:ui'], { cwd: worktree, env: releaseEnv })
+    await spawnCmd('cargo', ['build', '--release', '--manifest-path', path.join('src-tauri', 'Cargo.toml')], {
+      cwd: worktree,
+      env: releaseEnv,
+    })
+
+    const { loadAppConfig, loadV5AppVersion } = await import('../../scripts/lib/v5-app-packaging.mjs')
+    const { validateV5AppWindowsExecutableMetadata } = await import('../../scripts/lib/v5-app-artifact-validation.mjs')
+    const { packZipDirectory } = await import('../../.fast-window-dev-protocol/fast-window-dev-tool.mjs')
+
+    const config = await loadAppConfig()
+    const version = await loadV5AppVersion(config)
+
+    await fsp.rm(releasePackageDir, { recursive: true, force: true })
+    await fsp.rm(releaseOutDir, { recursive: true, force: true })
+    await fsp.mkdir(releasePackageDir, { recursive: true })
+    await fsp.mkdir(releaseOutDir, { recursive: true })
+
+    for (const fileMap of config.profiles.release.files || []) {
+      const src = resolveMappedSource(worktree, releaseCargoTargetDir, fileMap.from)
+      const dst = path.join(releasePackageDir, fileMap.to)
+      await copyEntry(src, dst)
+    }
+
+    const manifest = {
+      type: config.type,
+      id: config.id,
+      name: config.name,
+      description: config.description,
+      version,
+      package: {
+        windowsExecutable: config.executable,
+        icon: config.icon,
+      },
+      commands: config.commands || [],
+    }
+    await fsp.writeFile(path.join(releasePackageDir, 'fw-app.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
+
+    await validateV5AppWindowsExecutableMetadata(config, 'release', path.join(releasePackageDir, config.executable))
+
+    const zipName = `${config.id}-${version}-windows.zip`
+    const zipPath = path.join(releaseOutDir, zipName)
+    await fsp.rm(zipPath, { force: true })
+    packZipDirectory(releasePackageDir, zipPath)
+    const sha256 = sha256File(zipPath)
+    const sizeBytes = fs.statSync(zipPath).size
+
+    return { appId: config.id, version, zipName, zipPath, sha256, sizeBytes, stageDir: releaseStageDir }
+  } finally {
+    await cleanupWorktreeIntermediates(worktree)
+    restoreIdenticalLineEndings(lineSnap)
+  }
+}
+
 async function main() {
   const sub = process.argv[2]
   switch (sub) {
@@ -977,9 +1072,16 @@ async function main() {
       await cmdTest()
       ok()
       break
+    case 'package':
+      // 面向 eucli-run 的直接输出契约，不复用 { status: 'ok' } 包装。
+      emitLine(await cmdPackage())
+      break
     default:
       fail(`未知适配器子命令: ${sub || '(空)'}`)
   }
 }
 
-main().catch(err => fail(err?.message || err))
+main().catch(err => {
+  if (process.argv[2] === 'package') failPackage(err?.message || err)
+  else fail(err?.message || err)
+})

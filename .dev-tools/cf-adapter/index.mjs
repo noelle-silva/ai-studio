@@ -288,6 +288,48 @@ async function cloneCargoTargetHardlink(srcRoot, dstRoot, ownPrefixes) {
   await Promise.all(workers)
 }
 
+// tauri-build 会把 OUT_DIR 的 canonicalize 结果写进指纹、构建脚本产物与 dep-info；
+// 共享种子跨分支复用时这些物理路径已随旧分支退役失效，会在新分支触发 os error 3。
+// 这里只剔除 tauri 与本应用 crate 的路径敏感条目，保留其余第三方依赖的复用加速。
+async function prunePathSensitiveTauriSeedEntries(targetDir, ownPrefixes) {
+  const prefixes = ['tauri', ...ownPrefixes].map(p => p.toLowerCase())
+  const matchesDir = name => {
+    const lower = name.toLowerCase()
+    return prefixes.some(p => lower.startsWith(`${p}-`))
+  }
+  const matchesDepInfo = name => {
+    const lower = name.toLowerCase()
+    return lower.endsWith('.d') && prefixes.some(p => lower.startsWith(p))
+  }
+
+  const pruned = []
+  async function removeMatching(dir, matches) {
+    let entries
+    try {
+      entries = await fsp.readdir(dir, { withFileTypes: true })
+    } catch (err) {
+      if (err.code === 'ENOENT') return
+      throw err
+    }
+    for (const entry of entries) {
+      if (!matches(entry)) continue
+      const abs = path.join(dir, entry.name)
+      await fsp.rm(abs, { recursive: true, force: true })
+      pruned.push(abs)
+    }
+  }
+
+  const releaseDir = path.join(targetDir, 'release')
+  await removeMatching(path.join(releaseDir, '.fingerprint'), entry => entry.isDirectory() && matchesDir(entry.name))
+  await removeMatching(path.join(releaseDir, 'build'), entry => entry.isDirectory() && matchesDir(entry.name))
+  await removeMatching(path.join(releaseDir, 'deps'), entry => entry.isFile() && matchesDepInfo(entry.name))
+
+  if (pruned.length > 0) {
+    process.stderr.write(`[cf-adapter] 清理基线底稿中携带旧分支物理路径的 Tauri 条目 ${pruned.length} 项\n`)
+  }
+  return pruned
+}
+
 function tryAllocCanonicalDrives(worktree, buildDir) {
   if (process.platform !== 'win32') {
     return { canonical: false, appDrive: '', tgtDrive: '', appDir: worktree, targetDir: path.join(buildDir, 'cargo-target') }
@@ -352,7 +394,7 @@ function readSeedMeta(depsStore) {
   }
 }
 
-async function maybeCloneVerifySeed(worktree, depsStore, cargoTargetDir, lockFp) {
+async function maybeCloneVerifySeed(depsStore, cargoTargetDir, lockFp, ownPrefixes) {
   const seedDir = path.join(depsStore, 'seed-target-verify')
   const hasExistingTarget = fs.existsSync(path.join(cargoTargetDir, 'release', '.fingerprint'))
   if (hasExistingTarget) return { seeded: false, alreadyPopulated: true }
@@ -362,12 +404,13 @@ async function maybeCloneVerifySeed(worktree, depsStore, cargoTargetDir, lockFp)
     return { seeded: false, alreadyPopulated: false }
   }
   process.stderr.write('[cf-adapter] 命中仓内 Rust 基线底稿，硬链接克隆至当前分支构建区\n')
-  const ownPrefixes = detectOwnCratePrefixes(worktree)
   await cloneCargoTargetHardlink(seedDir, cargoTargetDir, ownPrefixes)
+  // 磁盘上已有的旧共享种子可能残留其他分支的物理路径，克隆后立即自愈。
+  await prunePathSensitiveTauriSeedEntries(cargoTargetDir, ownPrefixes)
   return { seeded: true, alreadyPopulated: false }
 }
 
-async function maybeSnapshotVerifySeed(depsStore, cargoTargetDir, lockFp) {
+async function maybeSnapshotVerifySeed(depsStore, cargoTargetDir, lockFp, ownPrefixes) {
   const seedDir = path.join(depsStore, 'seed-target-verify')
   const metaPath = path.join(depsStore, 'seed-target-verify.meta.json')
   const meta = readSeedMeta(depsStore)
@@ -378,6 +421,8 @@ async function maybeSnapshotVerifySeed(depsStore, cargoTargetDir, lockFp) {
   try {
     process.stderr.write('[cf-adapter] 写入仓内 Rust 基线底稿供后续新分支秒级复用\n')
     await runRobocopy(cargoTargetDir, tmpDir, ['/MIR'])
+    // 底稿必须天生不含任何分支物理路径，后续新分支克隆后才能安全复用。
+    await prunePathSensitiveTauriSeedEntries(tmpDir, ownPrefixes)
     const oldDir = path.join(depsStore, `seed-target-verify.old.${process.pid}.${Date.now()}`)
     if (fs.existsSync(seedDir)) {
       await fsp.rename(seedDir, oldDir).catch(() => fsp.rm(seedDir, { recursive: true, force: true }))
@@ -590,6 +635,7 @@ async function cmdBuild() {
   await fsp.mkdir(buildDir, { recursive: true })
 
   const lockFp = computeRustSeedFingerprint(worktree)
+  const ownPrefixes = detectOwnCratePrefixes(worktree)
   const hasBackendRs = fs.existsSync(path.join(worktree, 'backend-rs', 'Cargo.toml'))
   const lineSnap = snapshotLineEndingFiles(worktree)
 
@@ -597,7 +643,7 @@ async function cmdBuild() {
     await withCanonicalCargoDrives(worktree, buildDir, async mount => {
       const fastVerify = mount.canonical
       if (fastVerify) {
-        await maybeCloneVerifySeed(worktree, depsStore, cargoTargetDir, lockFp)
+        await maybeCloneVerifySeed(depsStore, cargoTargetDir, lockFp, ownPrefixes)
       }
 
       const realEnv = toolchainEnv(depsStore, cargoTargetDir, { fastVerify })
@@ -646,7 +692,7 @@ async function cmdBuild() {
             cwd: mount.appDir,
             env: cargoEnv,
           }).catch(() => {})
-          await maybeSnapshotVerifySeed(depsStore, cargoTargetDir, lockFp)
+          await maybeSnapshotVerifySeed(depsStore, cargoTargetDir, lockFp, ownPrefixes)
         }
       }
     })

@@ -7,7 +7,7 @@ const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 
 
 export const LAUNCH_CONFIG_FILE = 'launch.local.json'
 export const launchConfigPath = path.join(appDir, 'launch', LAUNCH_CONFIG_FILE)
-export const DEFAULT_DEV_SERVER_PORT = 1431
+export const DEFAULT_DEV_SERVER_PORT = 1438
 
 export function readLaunchConfig() {
   if (!fs.existsSync(launchConfigPath)) return null

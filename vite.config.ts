@@ -6,7 +6,8 @@ export default defineConfig({
   clearScreen: false,
   plugins: [react()],
   server: {
-    // 端口取自启动配置（launch/launch.local.json 的 devServerPort），缺省 1431。
+    host: '127.0.0.1',
+    // 端口取自启动配置（launch/launch.local.json 的 devServerPort），缺省 1438。
     port: devServerPort(),
     strictPort: true,
   },

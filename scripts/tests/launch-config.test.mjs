@@ -36,7 +36,7 @@ test('没有本地启动配置时前端开发服务器用默认端口', () => {
   withTempApp(undefined, root => {
     const child = devPortIn(root)
     assert.equal(child.status, 0, child.stderr)
-    assert.equal(child.stdout.trim(), '1431')
+    assert.equal(child.stdout.trim(), '1438')
   })
 })
 

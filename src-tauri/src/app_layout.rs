@@ -3,24 +3,28 @@ use std::path::{Path, PathBuf};
 const PACKAGE_DIR_NAME: &str = "package";
 const DATA_DIR_NAME: &str = "data";
 
-pub(crate) fn default_data_dir() -> Result<PathBuf, String> {
+/// 默认的实例根目录：以程序本体为锚，打包形态取 package 的上一级，其余取本体所在目录。
+pub(crate) fn default_instance_root() -> Result<PathBuf, String> {
     let exe_dir = current_exe_dir()?;
-    default_data_dir_from_exe_dir(&exe_dir)
+    instance_root_from_exe_dir(&exe_dir)
 }
 
-fn default_data_dir_from_exe_dir(exe_dir: &Path) -> Result<PathBuf, String> {
-    let container_dir = if is_package_dir(exe_dir) {
+pub(crate) fn default_data_dir() -> Result<PathBuf, String> {
+    Ok(default_instance_root()?.join(DATA_DIR_NAME))
+}
+
+fn instance_root_from_exe_dir(exe_dir: &Path) -> Result<PathBuf, String> {
+    if is_package_dir(exe_dir) {
         exe_dir
             .parent()
             .map(Path::to_path_buf)
-            .ok_or_else(|| "应用 package 目录没有父目录".to_string())?
+            .ok_or_else(|| "应用 package 目录没有父目录".to_string())
     } else {
-        exe_dir.to_path_buf()
-    };
-    Ok(container_dir.join(DATA_DIR_NAME))
+        Ok(exe_dir.to_path_buf())
+    }
 }
 
-fn current_exe_dir() -> Result<PathBuf, String> {
+pub(crate) fn current_exe_dir() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("读取当前程序路径失败: {e}"))?;
     exe.parent()
         .map(Path::to_path_buf)
@@ -36,18 +40,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn maps_package_exe_dir_to_container_data_dir() {
+    fn maps_package_exe_dir_to_container_root() {
         assert_eq!(
-            default_data_dir_from_exe_dir(Path::new("app/package")).unwrap(),
-            PathBuf::from("app").join("data")
+            instance_root_from_exe_dir(Path::new("app/package")).unwrap(),
+            PathBuf::from("app")
         );
     }
 
     #[test]
-    fn maps_standalone_exe_dir_to_local_data_dir() {
+    fn maps_standalone_exe_dir_to_itself() {
         assert_eq!(
-            default_data_dir_from_exe_dir(Path::new("dist-app/v5-windows")).unwrap(),
-            PathBuf::from("dist-app/v5-windows").join("data")
+            instance_root_from_exe_dir(Path::new("dist-app/v5-windows")).unwrap(),
+            PathBuf::from("dist-app/v5-windows")
         );
     }
 }

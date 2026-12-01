@@ -27,7 +27,7 @@ pub(crate) fn default_data_dir() -> Result<PathBuf, String> {
 }
 
 pub(crate) fn resolve_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    if let Some(overridden) = crate::instance_identity::resolve_data_dir_override()? {
+    if let Some(overridden) = crate::launch_config::current().data_dir_override() {
         return Ok(overridden.join("data"));
     }
     if let Some(configured) = load_settings(app)?
@@ -44,7 +44,7 @@ pub(crate) fn data_dir_status(
     app: &tauri::AppHandle,
     runtime_error: Option<String>,
 ) -> Result<DataDirStatus, String> {
-    if let Some(overridden) = crate::instance_identity::resolve_data_dir_override()? {
+    if let Some(overridden) = crate::launch_config::current().data_dir_override() {
         let data_dir = overridden.join("data");
         let writable_result = ensure_writable_dir(&data_dir);
         let writable_error = writable_result.as_ref().err().cloned();

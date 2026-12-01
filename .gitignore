@@ -23,6 +23,7 @@ backend-go/*.test
 
 # ---------- 运行时数据（应用运行期落盘，不入库）----------
 data/
+webview2/
 *.log
 npm-debug.log*
 
@@ -53,3 +54,6 @@ Desktop.ini
 # ---------- 临时工作区 ----------
 .tmp/
 .worktrees/
+
+# ---------- 本地启动配置（由 launch/launch.example.json 复制或开分支时生成）----------
+launch/launch.local.json

@@ -7,8 +7,7 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const appDir = path.resolve(__dirname, '..')
 const backendDir = path.join(appDir, 'backend-go')
-const tauriDir = path.join(appDir, 'src-tauri')
-const binariesDir = path.join(tauriDir, 'binaries')
+const binariesDir = path.join(appDir, 'src-tauri', 'binaries')
 
 function run(command, args, options = {}) {
   return new Promise((resolve, reject) => {

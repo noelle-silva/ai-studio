@@ -19,7 +19,7 @@
     "apps:bump:dry": "node scripts/bump-app-version.mjs --dry-run",
     "apps:bump": "node scripts/bump-app-version.mjs",
     "dev": "vite",
-    "tauri": "tauri",
+    "tauri": "node scripts/tauri.mjs",
     "tauri:dev": "node scripts/tauri-dev.mjs",
     "test": "node --test \"scripts/tests/**/*.test.mjs\""
   },

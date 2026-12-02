@@ -57,3 +57,6 @@ Desktop.ini
 
 # ---------- 本地启动配置（由 launch/launch.example.json 复制或开分支时生成）----------
 launch/launch.local.json
+
+# ---------- 本地开发配置（由 dev/dev.example.json 手工复制）----------
+dev/dev.local.json

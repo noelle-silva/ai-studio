@@ -17,10 +17,15 @@ import {
 import { isolatedV5AppTauriBuildEnv } from './tauri-build-env-policy.mjs'
 import { validateV5AppWindowsExecutableMetadata } from './v5-app-artifact-validation.mjs'
 import { packZipDirectory } from './v5-app-zip.mjs'
+import {
+  STAGE_OVERRIDE_PROFILE,
+  applyCargoTargetEnv,
+  resolveBuildInputPath,
+  resolveBuildLocations,
+} from './build-locations.mjs'
 
 export { DEFAULT_V5_APP_PROFILE, isSafeId, loadAppConfig, normalizeRel, parseSemverStrict, readJson, rootDir }
 
-export const DEFAULT_V5_APP_OUT_DIR = path.join(rootDir, '.tmp', 'dist-v5-apps')
 const V5_APP_PACKAGE_DIR_NAME = 'package'
 const V5_APP_DATA_DIR_NAME = 'data'
 const V5_APP_ICON_MIME_BY_EXT = new Map([
@@ -82,7 +87,7 @@ export function run(command, args, cwd, opts = {}) {
 }
 
 function v5AppBuildRunOptions(opts = {}) {
-  return { env: isolatedV5AppTauriBuildEnv(opts.env) }
+  return { env: isolatedV5AppTauriBuildEnv(applyCargoTargetEnv({ ...process.env, ...opts.env })) }
 }
 
 async function validateV5AppArtifact(config, profileId, executablePath, opts = {}) {
@@ -220,8 +225,18 @@ export function getV5AppProfile(config, profile = DEFAULT_V5_APP_PROFILE) {
   return { id, ...profileConfig }
 }
 
+// 发版暂存目录：开发配置只覆盖 release profile，dev profile 仍用 fw-app.build.json 里写的出口。
 export function defaultV5AppStageDir(config, profile = DEFAULT_V5_APP_PROFILE) {
-  return path.join(config.appDir, getV5AppProfile(config, profile).stageDir)
+  const id = normalizeV5AppProfile(profile)
+  const override = id === STAGE_OVERRIDE_PROFILE ? resolveBuildLocations().packageStageDir : ''
+  return override || path.join(config.appDir, getV5AppProfile(config, id).stageDir)
+}
+
+// 装配清单里的来源路径按默认 Rust 编译目录书写，这里统一映射到开发配置指定的实际目录。
+// 传进来的 fromRel 必须是已归一化的相对路径（normalizeRel 的产物）。
+function resolveProfileInputPath(config, fromRel) {
+  const { rustTargetDir } = resolveBuildLocations()
+  return resolveBuildInputPath(config.appDir, fromRel, rustTargetDir)
 }
 
 function validateCommands(commands) {
@@ -268,13 +283,12 @@ async function writeRuntimeManifest(packageRoot, manifest) {
   await fs.writeFile(path.join(packageRoot, 'fw-app.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf8')
 }
 
-async function populateV5AppStageDir(config, profileConfig, packageRoot, version) {
+async function populateV5AppStageDir(config, profile, packageRoot, version) {
   await fs.mkdir(packageRoot, { recursive: true })
 
-  for (const file of profileConfig.files) {
-    const fromRel = normalizeRel(file.from, 'files.from')
+  for (const file of profile.files) {
     const toRel = normalizeRel(file.to, 'files.to')
-    await copyEntry(path.join(config.appDir, fromRel), path.join(packageRoot, toRel))
+    await copyEntry(resolveProfileInputPath(config, normalizeRel(file.from, 'files.from')), path.join(packageRoot, toRel))
   }
 
   const manifest = buildRuntimeManifest(config, version)
@@ -356,7 +370,7 @@ export async function syncV5AppExecutable(config, opts = {}) {
   }
 
   const executable = findExecutableFileMapping(config, profile)
-  const src = path.join(config.appDir, normalizeRel(executable.from, 'files.from'))
+  const src = resolveProfileInputPath(config, normalizeRel(executable.from, 'files.from'))
   const dst = path.join(packageDir, executable.to)
   if (!(await exists(src))) throw new Error(`windowsExecutable 构建产物不存在: ${executable.from}`)
 
@@ -395,7 +409,7 @@ export async function buildV5AppPackage(config, opts) {
     env: opts?.env,
   })
   const { version } = staged
-  const outDir = String(opts?.outDir || DEFAULT_V5_APP_OUT_DIR)
+  const outDir = String(opts?.outDir || resolveBuildLocations().packageOutDir)
 
   const zipName = `${config.id}-${version}-windows.zip`
   const zipPath = path.join(outDir, zipName)

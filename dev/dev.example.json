@@ -1,0 +1,8 @@
+{
+  "$comment": "开发配置示例。复制成 dev.local.json 后按需修改；不写某一项就按仓库默认行为。",
+  "outputs": {
+    "rustTargetDir": "../build-output/ai-studio/rust-target",
+    "packageOutDir": "../build-output/ai-studio/dist",
+    "packageStageDir": "../build-output/ai-studio/stage"
+  }
+}

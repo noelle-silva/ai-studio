@@ -2,9 +2,12 @@
 import process from 'node:process'
 import { createRequire } from 'node:module'
 import { devServerPort } from './lib/launch-config.mjs'
+import { applyCargoTargetEnv } from './lib/build-locations.mjs'
 
 const require = createRequire(import.meta.url)
 const cli = require('@tauri-apps/cli/main.js')
+
+applyCargoTargetEnv(process.env)
 
 const devUrl = `http://127.0.0.1:${devServerPort()}`
 const args = ['dev', '--config', 'src-tauri/tauri.conf.dev.json', '--config', JSON.stringify({ build: { devUrl } }), ...process.argv.slice(2)]

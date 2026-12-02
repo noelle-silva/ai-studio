@@ -19,7 +19,7 @@
 
 ## 生效路径
 
-- `npm run build:resources`（开发启动与开发构建都会执行）把 `launch.local.json` 复制到开发程序本体旁边；本地没有这份文件时，同时清掉本体旁边残留的旧副本。
+- `pnpm run build:resources`（开发启动与开发构建都会执行）把 `launch.local.json` 复制到开发程序本体旁边；本地没有这份文件时，同时清掉本体旁边残留的旧副本。
 - App 启动时只读本体旁边的这一份，与从哪里启动无关。
-- `npm run dev`（vite 配置）与 `npm run tauri:dev` 都按 `devServerPort` 对齐前端开发服务器端口。
+- `pnpm run dev`（vite 配置）与 `pnpm run tauri:dev` 都按 `devServerPort` 对齐前端开发服务器端口。
 - 正式发版包从不包含这份文件。

@@ -9,7 +9,7 @@ const cli = require('@tauri-apps/cli/main.js')
 const devUrl = `http://127.0.0.1:${devServerPort()}`
 const args = ['dev', '--config', 'src-tauri/tauri.conf.dev.json', '--config', JSON.stringify({ build: { devUrl } }), ...process.argv.slice(2)]
 
-cli.run(args, 'npm run tauri:dev').catch(error => {
+cli.run(args, 'pnpm run tauri:dev').catch(error => {
   cli.logError(error.message)
   process.exit(1)
 })

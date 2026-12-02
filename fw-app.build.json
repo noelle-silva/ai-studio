@@ -2,11 +2,9 @@
   "profiles": {
     "release": {
       "build": {
-        "command": "npm",
+        "command": "pnpm",
         "args": [
-          "run",
           "tauri",
-          "--",
           "build",
           "--no-bundle"
         ]
@@ -29,9 +27,8 @@
     },
     "dev": {
       "build": {
-        "command": "npm",
+        "command": "pnpm",
         "args": [
-          "run",
           "build:exe:dev"
         ]
       },

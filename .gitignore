@@ -25,7 +25,7 @@ backend-go/*.test
 data/
 webview2/
 *.log
-npm-debug.log*
+pnpm-debug.log*
 
 # ---------- 缓存与临时 ----------
 *.tsbuildinfo

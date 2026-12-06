@@ -1,3 +1,5 @@
+> 归属：[仓库总入口](../README.md)
+
 # launch：启动配置
 
 让同一个 App 在一台机器上同时跑多份、互不干扰。
@@ -23,3 +25,5 @@
 - App 启动时只读本体旁边的这一份，与从哪里启动无关。
 - `pnpm run dev`（vite 配置）与 `pnpm run tauri:dev` 都按 `devServerPort` 对齐前端开发服务器端口。
 - 正式发版包从不包含这份文件。
+
+<!-- edm-dep: launch/launch.example.json @ 997f91243c1c -->

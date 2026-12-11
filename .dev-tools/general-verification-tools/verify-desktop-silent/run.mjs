@@ -551,6 +551,8 @@ function quoteWindowsArg(value) {
 
 function runCli(command, args, options = {}) {
   const { cwd, timeout = 30000, env } = options
+  // Windows 上 cmd.exe 需要自行处理引号：先拼接成单条命令再交给 shell，
+  // 避免向 shell 传递参数数组触发 Node 的 DEP0190 警告。
   const result = process.platform === 'win32'
     ? spawnSync([command, ...args].map(quoteWindowsArg).join(' '), {
       cwd,

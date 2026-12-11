@@ -63,7 +63,7 @@ node .dev-tools/general-verification-tools/verify-ui-property/run.mjs --backend-
 
 每一步交互结束后立即校验：
 
-1. **零异常**：`window.__aiStudioVerifyErrors` 中未捕获异常为 0；`console error` 为 0，仅过滤 Emotion 开发构建的 `:nth-child` SSR 提示这一已知开发噪声。
+1. **零异常**：`window.__aiStudioVerifyErrors` 中未捕获异常为 0；`console error` 为 0，仅过滤 Emotion 开发构建的 `:nth-child` SSR 提示这一已知开发噪声。页面未声明 favicon 时浏览器自动请求 `/favicon.ico` 会产生与界面无关的 404，harness 在导航前以确定性 204 响应接管该请求，而不是过滤控制台错误。
 2. **主工作区在线**：`#ai-studio-chat-root` 持续挂载、消息输入框存在，且未退回 `.bootFallback` 报错态。
 3. **刷新可恢复**：`reload_page` 后主工作区必须恢复就绪，且异常计数为 0。
 

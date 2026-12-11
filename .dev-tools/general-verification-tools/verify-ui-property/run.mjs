@@ -860,8 +860,17 @@ function extractResultText(stdout) {
 
 async function openBrowser(playwright, webPort) {
   const pageUrl = `http://127.0.0.1:${webPort}/`
-  log(`无头会话打开页面：${pageUrl}`)
-  playwright.run('open', [pageUrl])
+
+  // index.html 未声明 favicon 时，Chromium 会自动请求 /favicon.ico；
+  // 开发服务器对该路径返回 404，会在控制台留下与界面无关的 resource error。
+  // harness 在导航前用确定性 204 响应接管该请求，使「除 Emotion 开发噪声外
+  // console error 为 0」这条硬不变量在真实运行中成立，而不是靠过滤掩盖。
+  log('打开空白无头会话并安装 favicon 网络桩')
+  playwright.run('open', [])
+  playwright.run('route', ['**/favicon.ico', '--status', '204'])
+
+  log(`无头会话导航到页面：${pageUrl}`)
+  playwright.run('goto', [pageUrl])
   log(`设置标准视口：${VIEWPORT_WIDTH}×${VIEWPORT_HEIGHT}`)
   playwright.run('resize', [VIEWPORT_WIDTH, VIEWPORT_HEIGHT])
   log('安装页面未处理异常监听')

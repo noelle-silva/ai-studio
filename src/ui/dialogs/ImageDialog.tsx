@@ -257,7 +257,7 @@ export function ImageDialog(props: { open: boolean; controller: any; viewer: any
   const onStageClick = useEvent((e: React.MouseEvent) => {
     if (!open || !src) return
     if (!(e.target instanceof Element)) return
-    if (e.target.closest('button,[role=\"button\"]')) return
+    if (e.target.closest('button,[role="button"]')) return
     if (dragMovedRef.current) return
 
     const el = stageElRef.current

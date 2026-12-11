@@ -164,7 +164,7 @@ func copyRoleChatImageIntoPackage(dataDir string, folder string, chatID string, 
 	}
 	oldPath, _, err := legacyImagePathForRel(dataDir, currentRel)
 	if err != nil {
-		return "", false, nil
+		return "", false, err
 	}
 	if cached := copiedBySource[strings.ToLower(currentRel)]; cached != "" {
 		if shouldRemoveLegacyImageSource(currentRel) && decrementImageRefCount(refCounts, currentRel) <= 0 {
@@ -259,7 +259,7 @@ func collectImageRefsFromJSONFile(path string, counts map[string]int) error {
 	}
 	var value any
 	if err := json.Unmarshal(rawBytes, &value); err != nil {
-		return nil
+		return err
 	}
 	collectImageRefsFromAny(value, counts)
 	return nil

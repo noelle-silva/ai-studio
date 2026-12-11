@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -70,6 +69,16 @@ func (svc *service) patchAssistantMessageFinal(target aiRunTarget, status string
 	return fmt.Errorf("patch final: assistant message not found: %s", assistantMid)
 }
 
+// chatIndexLocation 按目标类型解析聊天索引所在目录与存储键。
+func chatIndexLocation(meta map[string]any, kind string, roleID string, groupID string) (string, string) {
+	if kind == "group" {
+		folder := strings.TrimSpace(asString(asMap(meta["groupFolders"])[groupID]))
+		return folder, splitGroupChatIndexKeyGo(folder)
+	}
+	folder := strings.TrimSpace(asString(asMap(meta["roleFolders"])[roleID]))
+	return folder, splitRoleChatIndexKeyGo(folder)
+}
+
 func (svc *service) touchChatUpdatedAt(meta map[string]any, kind string, roleID string, groupID string, chatID string, updatedAt int64) error {
 	if meta == nil {
 		return errors.New("meta is nil")
@@ -77,50 +86,26 @@ func (svc *service) touchChatUpdatedAt(meta map[string]any, kind string, roleID 
 	if updatedAt <= 0 {
 		updatedAt = nowMs()
 	}
-	if kind == "group" {
-		folder := strings.TrimSpace(asString(asMap(meta["groupFolders"])[groupID]))
-		if folder == "" {
-			return nil
-		}
-		idx, err := svc.loadObject(splitGroupChatIndexKeyGo(folder))
-		if err != nil {
-			return err
-		}
-		if idx == nil {
-			return nil
-		}
-		updated := asMap(idx["chatUpdatedAt"])
-		if updated == nil {
-			updated = map[string]any{}
-			idx["chatUpdatedAt"] = updated
-		}
-		updated[chatID] = updatedAt
-		idx["updatedAt"] = nowMs()
-		if err := svc.storageSetByKey(splitGroupChatIndexKeyGo(folder), idx); err != nil {
-			return err
-		}
-	} else {
-		folder := strings.TrimSpace(asString(asMap(meta["roleFolders"])[roleID]))
-		if folder == "" {
-			return nil
-		}
-		idx, err := svc.loadObject(splitRoleChatIndexKeyGo(folder))
-		if err != nil {
-			return err
-		}
-		if idx == nil {
-			return nil
-		}
-		updated := asMap(idx["chatUpdatedAt"])
-		if updated == nil {
-			updated = map[string]any{}
-			idx["chatUpdatedAt"] = updated
-		}
-		updated[chatID] = updatedAt
-		idx["updatedAt"] = nowMs()
-		if err := svc.storageSetByKey(splitRoleChatIndexKeyGo(folder), idx); err != nil {
-			return err
-		}
+	folder, indexKey := chatIndexLocation(meta, kind, roleID, groupID)
+	if folder == "" {
+		return nil
+	}
+	idx, err := svc.loadObject(indexKey)
+	if err != nil {
+		return err
+	}
+	if idx == nil {
+		return nil
+	}
+	updated := asMap(idx["chatUpdatedAt"])
+	if updated == nil {
+		updated = map[string]any{}
+		idx["chatUpdatedAt"] = updated
+	}
+	updated[chatID] = updatedAt
+	idx["updatedAt"] = nowMs()
+	if err := svc.storageSetByKey(indexKey, idx); err != nil {
+		return err
 	}
 	noticeKind := "role"
 	targetID := roleID
@@ -145,19 +130,13 @@ func (svc *service) touchChatIndexMeta(meta map[string]any, kind string, roleID 
 	if err := svc.touchChatUpdatedAt(meta, kind, roleID, groupID, chatID, updatedAt); err != nil {
 		return err
 	}
-	folder := ""
-	indexKey := ""
-	fallbackTitle := "新聊天"
-	if kind == "group" {
-		folder = strings.TrimSpace(asString(asMap(meta["groupFolders"])[groupID]))
-		indexKey = splitGroupChatIndexKeyGo(folder)
-		fallbackTitle = "群聊"
-	} else {
-		folder = strings.TrimSpace(asString(asMap(meta["roleFolders"])[roleID]))
-		indexKey = splitRoleChatIndexKeyGo(folder)
-	}
+	folder, indexKey := chatIndexLocation(meta, kind, roleID, groupID)
 	if folder == "" {
 		return nil
+	}
+	fallbackTitle := "新聊天"
+	if kind == "group" {
+		fallbackTitle = "群聊"
 	}
 	idx, err := svc.loadObject(indexKey)
 	if err != nil || idx == nil {
@@ -290,19 +269,10 @@ func splitChatKeyGo(folder string, chatID string) string {
 	return "chats/" + strings.TrimSpace(folder) + "/" + strings.TrimSpace(chatID) + "/chat"
 }
 
-func splitChatLegacyKeyGo(folder string, chatID string) string {
-	return "chats/" + strings.TrimSpace(folder) + "/" + strings.TrimSpace(chatID)
-}
-
 func splitGroupKeyGo(folder string) string {
 	return "groups/" + strings.TrimSpace(folder) + "/group"
 }
 
 func splitGroupChatKeyGo(folder string, chatID string) string {
 	return "groups/" + strings.TrimSpace(folder) + "/chats/" + strings.TrimSpace(chatID)
-}
-
-func debugJSON(value any) string {
-	payload, _ := json.Marshal(value)
-	return string(payload)
 }

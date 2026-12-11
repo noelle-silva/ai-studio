@@ -37,7 +37,7 @@ func runOpenAIRequest(ctx context.Context, req aiHTTPRequest, stream bool, onDel
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		payload, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
@@ -84,12 +84,40 @@ func (svc *service) netRequest(params json.RawMessage) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, 32*1024*1024))
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"status": resp.StatusCode, "body": string(payload)}, nil
+}
+
+func appendStreamDelta(out *strings.Builder, onDelta func(delta string), delta string) {
+	if delta == "" {
+		return
+	}
+	out.WriteString(delta)
+	if onDelta != nil {
+		onDelta(delta)
+	}
+}
+
+func feedStreamLine(state *sseState, line string, out *strings.Builder, onDelta func(delta string)) (bool, error) {
+	return sseFeedGo(state, line, func(jsonValue map[string]any) error {
+		if errObj := asMap(jsonValue["error"]); errObj != nil {
+			return errors.New(asString(errObj["message"]))
+		}
+		appendStreamDelta(out, onDelta, extractOpenAIDeltaGo(jsonValue))
+		return nil
+	})
+}
+
+func flushStreamTail(state *sseState, out *strings.Builder, onDelta func(delta string)) error {
+	_, feedErr := sseFeedGo(state, "\n\n", func(jsonValue map[string]any) error {
+		appendStreamDelta(out, onDelta, extractOpenAIDeltaGo(jsonValue))
+		return nil
+	})
+	return feedErr
 }
 
 func readOpenAIStream(ctx context.Context, body io.Reader, onDelta func(delta string)) (string, error) {
@@ -104,19 +132,7 @@ func readOpenAIStream(ctx context.Context, body io.Reader, onDelta func(delta st
 		}
 		line, err := reader.ReadString('\n')
 		if line != "" {
-			done, feedErr := sseFeedGo(state, line, func(jsonValue map[string]any) error {
-				if errObj := asMap(jsonValue["error"]); errObj != nil {
-					return errors.New(asString(errObj["message"]))
-				}
-				delta := extractOpenAIDeltaGo(jsonValue)
-				if delta != "" {
-					out.WriteString(delta)
-					if onDelta != nil {
-						onDelta(delta)
-					}
-				}
-				return nil
-			})
+			done, feedErr := feedStreamLine(state, line, &out, onDelta)
 			if feedErr != nil {
 				return out.String(), feedErr
 			}
@@ -124,22 +140,13 @@ func readOpenAIStream(ctx context.Context, body io.Reader, onDelta func(delta st
 				return out.String(), nil
 			}
 		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				_, feedErr := sseFeedGo(state, "\n\n", func(jsonValue map[string]any) error {
-					delta := extractOpenAIDeltaGo(jsonValue)
-					if delta != "" {
-						out.WriteString(delta)
-						if onDelta != nil {
-							onDelta(delta)
-						}
-					}
-					return nil
-				})
-				return out.String(), feedErr
-			}
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, io.EOF) {
 			return out.String(), err
 		}
+		return out.String(), flushStreamTail(state, &out, onDelta)
 	}
 }
 

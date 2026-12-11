@@ -45,6 +45,21 @@ func (svc *service) buildOpenAIChatReqFromStorage(job map[string]any) (aiHTTPReq
 	if err != nil {
 		return aiHTTPRequest{}, err
 	}
+	baseURL, apiKey, modelID, err := svc.resolveChatProvider(providers, role, chat)
+	if err != nil {
+		return aiHTTPRequest{}, err
+	}
+	messages, err := svc.buildRoleChatMessages(role, buildHistory(chat, job))
+	if err != nil {
+		return aiHTTPRequest{}, err
+	}
+
+	stream := truthy(job["stream"])
+	return buildChatCompletionsRequest(baseURL, apiKey, modelID, messages, clampTempGo(role["temperature"]), stream), nil
+}
+
+// resolveChatProvider 统一解析角色模型引用与聊天级覆盖后的供应商配置。
+func (svc *service) resolveChatProvider(providers []any, role map[string]any, chat map[string]any) (string, string, string, error) {
 	fallbackPid := ""
 	if len(providers) > 0 {
 		fallbackPid = strings.TrimSpace(asString(asMap(providers[0])["id"]))
@@ -64,21 +79,44 @@ func (svc *service) buildOpenAIChatReqFromStorage(job map[string]any) (aiHTTPReq
 
 	provider := providerByID(providers, providerID)
 	if provider == nil {
-		return aiHTTPRequest{}, errors.New("供应商不存在")
+		return "", "", "", errors.New("供应商不存在")
 	}
 	baseURL := trimSlashGo(asString(provider["baseUrl"]))
 	apiKey := strings.TrimSpace(asString(provider["apiKey"]))
 	if !isHTTPBaseURLGo(baseURL) {
-		return aiHTTPRequest{}, errors.New("Base URL 无效（需 http/https）")
+		return "", "", "", errors.New("Base URL 无效（需 http/https）")
 	}
 	if apiKey == "" {
-		return aiHTTPRequest{}, errors.New("API Key 为空")
+		return "", "", "", errors.New("API Key 为空")
 	}
 	if modelID == "" {
-		return aiHTTPRequest{}, errors.New("模型ID 为空")
+		return "", "", "", errors.New("模型ID 为空")
 	}
+	return baseURL, apiKey, modelID, nil
+}
 
-	history := buildHistory(chat, job)
+// buildImageParts 把消息中的图片引用转换为 OpenAI 多模态内容片段。
+// requireDataURL 为 true 时校验读取结果必须是 data:image/ 前缀（角色会话沿用既有约束）。
+func (svc *service) buildImageParts(msg map[string]any, text string, requireDataURL bool) ([]any, bool, error) {
+	paths := normImagePathsGo(msg["images"], 8)
+	if len(paths) == 0 {
+		return nil, false, nil
+	}
+	parts := []any{map[string]any{"type": "text", "text": text}}
+	for _, imagePath := range paths {
+		dataURL, err := svc.imageReadDataURLByRel(imagePath)
+		if err != nil {
+			return nil, false, fmt.Errorf("读取图片失败：%w", err)
+		}
+		if requireDataURL && !strings.HasPrefix(dataURL, "data:image/") {
+			return nil, false, errors.New("读取图片失败：格式不支持")
+		}
+		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": dataURL}})
+	}
+	return parts, true, nil
+}
+
+func (svc *service) buildRoleChatMessages(role map[string]any, history []map[string]any) ([]map[string]any, error) {
 	messages := make([]map[string]any, 0, len(history)+1)
 	if sys := strings.TrimSpace(asString(role["systemPrompt"])); sys != "" {
 		messages = append(messages, map[string]any{"role": "system", "content": sys})
@@ -91,28 +129,18 @@ func (svc *service) buildOpenAIChatReqFromStorage(job map[string]any) (aiHTTPReq
 		text := asString(msg["content"])
 		if roleName == "user" {
 			text = buildUserTextForOpenAIGo(msg)
-			paths := normImagePathsGo(msg["images"], 8)
-			if len(paths) > 0 {
-				parts := []any{map[string]any{"type": "text", "text": text}}
-				for _, imagePath := range paths {
-					dataURL, err := svc.imageReadDataURLByRel(imagePath)
-					if err != nil {
-						return aiHTTPRequest{}, fmt.Errorf("读取图片失败：%w", err)
-					}
-					if !strings.HasPrefix(dataURL, "data:image/") {
-						return aiHTTPRequest{}, errors.New("读取图片失败：格式不支持")
-					}
-					parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": dataURL}})
-				}
+			parts, hasImages, err := svc.buildImageParts(msg, text, true)
+			if err != nil {
+				return nil, err
+			}
+			if hasImages {
 				messages = append(messages, map[string]any{"role": "user", "content": parts})
 				continue
 			}
 		}
 		messages = append(messages, map[string]any{"role": roleName, "content": text})
 	}
-
-	stream := truthy(job["stream"])
-	return buildChatCompletionsRequest(baseURL, apiKey, modelID, messages, clampTempGo(role["temperature"]), stream), nil
+	return messages, nil
 }
 
 func (svc *service) buildOpenAIGroupChatReqFromStorage(job map[string]any) (aiHTTPRequest, error) {
@@ -153,42 +181,28 @@ func (svc *service) buildOpenAIGroupChatReqFromStorage(job map[string]any) (aiHT
 	if err != nil {
 		return aiHTTPRequest{}, err
 	}
-	fallbackPid := ""
-	if len(providers) > 0 {
-		fallbackPid = strings.TrimSpace(asString(asMap(providers[0])["id"]))
+	baseURL, apiKey, modelID, err := svc.resolveChatProvider(providers, role, chat)
+	if err != nil {
+		return aiHTTPRequest{}, err
 	}
-	modelRef := asMap(role["modelRef"])
-	providerID := strings.TrimSpace(asString(modelRef["providerId"]))
-	modelID := strings.TrimSpace(asString(modelRef["modelId"]))
-	if providerID == "" {
-		providerID = fallbackPid
+	roleNameByID := svc.loadGroupRoleNames(meta, group, roleID, role)
+	speakerName := roleNameByID[roleID]
+	if speakerName == "" {
+		speakerName = "AI"
 	}
-	if override := normalizeChatModelOverrideGo(chat); override != nil {
-		if providerByID(providers, asString(override["providerId"])) != nil {
-			providerID = strings.TrimSpace(asString(override["providerId"]))
-			modelID = strings.TrimSpace(asString(override["modelId"]))
-		}
+	messages, err := svc.buildGroupChatMessages(group, role, buildHistory(chat, job), roleNameByID, speakerName)
+	if err != nil {
+		return aiHTTPRequest{}, err
 	}
 
-	provider := providerByID(providers, providerID)
-	if provider == nil {
-		return aiHTTPRequest{}, errors.New("供应商不存在")
-	}
-	baseURL := trimSlashGo(asString(provider["baseUrl"]))
-	apiKey := strings.TrimSpace(asString(provider["apiKey"]))
-	if !isHTTPBaseURLGo(baseURL) {
-		return aiHTTPRequest{}, errors.New("Base URL 无效（需 http/https）")
-	}
-	if apiKey == "" {
-		return aiHTTPRequest{}, errors.New("API Key 为空")
-	}
-	if modelID == "" {
-		return aiHTTPRequest{}, errors.New("模型ID 为空")
-	}
+	stream := truthy(job["stream"])
+	return buildChatCompletionsRequest(baseURL, apiKey, modelID, messages, clampTempGo(role["temperature"]), stream), nil
+}
 
+// loadGroupRoleNames 汇总群成员与当前角色的显示名，供发言人标记使用。
+func (svc *service) loadGroupRoleNames(meta map[string]any, group map[string]any, roleID string, role map[string]any) map[string]string {
 	roleNameByID := map[string]string{}
-	memberRoleIDs := normalizeStringIDs(group["memberRoleIds"])
-	ids := append(memberRoleIDs, roleID)
+	ids := append(normalizeStringIDs(group["memberRoleIds"]), roleID)
 	seen := map[string]bool{}
 	for _, rid := range ids {
 		if seen[rid] {
@@ -200,26 +214,23 @@ func (svc *service) buildOpenAIGroupChatReqFromStorage(job map[string]any) (aiHT
 			continue
 		}
 		if rr, err := svc.loadObject(splitRoleKeyGo(folder)); err == nil && rr != nil {
-			name := strings.TrimSpace(asString(rr["name"]))
-			if name == "" {
-				name = "AI"
-			}
-			roleNameByID[rid] = name
+			roleNameByID[rid] = roleDisplayName(rr)
 		}
 	}
 	if _, ok := roleNameByID[roleID]; !ok {
-		name := strings.TrimSpace(asString(role["name"]))
-		if name == "" {
-			name = "AI"
-		}
-		roleNameByID[roleID] = name
+		roleNameByID[roleID] = roleDisplayName(role)
 	}
-	speakerName := roleNameByID[roleID]
-	if speakerName == "" {
-		speakerName = "AI"
-	}
+	return roleNameByID
+}
 
-	history := buildHistory(chat, job)
+func roleDisplayName(role map[string]any) string {
+	if name := strings.TrimSpace(asString(role["name"])); name != "" {
+		return name
+	}
+	return "AI"
+}
+
+func (svc *service) buildGroupChatMessages(group map[string]any, role map[string]any, history []map[string]any, roleNameByID map[string]string, speakerName string) ([]map[string]any, error) {
 	messages := make([]map[string]any, 0, len(history)+4)
 	if sys := strings.TrimSpace(asString(role["systemPrompt"])); sys != "" {
 		messages = append(messages, map[string]any{"role": "system", "content": sys})
@@ -233,16 +244,11 @@ func (svc *service) buildOpenAIGroupChatReqFromStorage(job map[string]any) (aiHT
 		if asString(msg["role"]) != "assistant" {
 			baseText := buildUserTextForOpenAIGo(msg)
 			wrappedText := strings.TrimRight(fmt.Sprintf("[%s的发言]: %s", groupSpeakerUserPrefix, baseText), " \t\r\n")
-			paths := normImagePathsGo(msg["images"], 8)
-			if len(paths) > 0 {
-				parts := []any{map[string]any{"type": "text", "text": wrappedText}}
-				for _, imagePath := range paths {
-					dataURL, err := svc.imageReadDataURLByRel(imagePath)
-					if err != nil {
-						return aiHTTPRequest{}, fmt.Errorf("读取图片失败：%w", err)
-					}
-					parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": dataURL}})
-				}
+			parts, hasImages, err := svc.buildImageParts(msg, wrappedText, false)
+			if err != nil {
+				return nil, err
+			}
+			if hasImages {
 				messages = append(messages, map[string]any{"role": "user", "content": parts})
 				continue
 			}
@@ -257,9 +263,7 @@ func (svc *service) buildOpenAIGroupChatReqFromStorage(job map[string]any) (aiHT
 		messages = append(messages, map[string]any{"role": "assistant", "content": strings.TrimRight(fmt.Sprintf("[%s的发言]: %s", name, asString(msg["content"])), " \t\r\n")})
 	}
 	messages = append(messages, map[string]any{"role": "user", "content": fmt.Sprintf("现在轮到你 %s 发言了。系统已经为大家添加 [xxx的发言]: 这样的标记头，以用于区分不同发言来自谁。大家不用自己再输出自己的发言标记头，也不需要讨论发言标记系统，正常聊天即可。", speakerName)})
-
-	stream := truthy(job["stream"])
-	return buildChatCompletionsRequest(baseURL, apiKey, modelID, messages, clampTempGo(role["temperature"]), stream), nil
+	return messages, nil
 }
 
 func (svc *service) loadObject(key string) (map[string]any, error) {
@@ -276,63 +280,76 @@ func buildHistory(chat map[string]any, job map[string]any) []map[string]any {
 	branchID := strings.TrimSpace(asString(job["branchId"]))
 	var history []map[string]any
 	if branchID != "" {
-		wantBranchID := normalizeBranchID(branchID)
-		_ = wantBranchID
-		byID := map[string]map[string]any{}
-		for _, msg := range msgs0 {
-			id := strings.TrimSpace(asString(msg["id"]))
-			if id != "" {
-				byID[id] = msg
-			}
-		}
-		assistantMid := strings.TrimSpace(asString(job["assistantMid"]))
-		assistantMsg := byID[assistantMid]
-		tailMid := ""
-		if assistantMsg != nil {
-			tailMid = strings.TrimSpace(asString(assistantMsg["parentMid"]))
-		}
-		if tailMid == "" {
-			for i := len(msgs0) - 1; i >= 0; i-- {
-				if asString(msgs0[i]["role"]) == "user" {
-					tailMid = strings.TrimSpace(asString(msgs0[i]["id"]))
-					break
-				}
-			}
-		}
-		seen := map[string]bool{}
-		for tailMid != "" && !seen[tailMid] {
-			seen[tailMid] = true
-			msg := byID[tailMid]
-			if msg == nil {
-				break
-			}
-			if !(asString(msg["role"]) == "assistant" && truthy(msg["pending"])) {
-				history = append(history, msg)
-			}
-			tailMid = strings.TrimSpace(asString(msg["parentMid"]))
-		}
-		for i, j := 0, len(history)-1; i < j; i, j = i+1, j-1 {
-			history[i], history[j] = history[j], history[i]
-		}
+		history = buildBranchHistory(msgs0, job)
 	} else {
-		base := msgs0
-		cutoffMid := strings.TrimSpace(asString(job["cutoffMid"]))
-		if cutoffMid != "" {
-			for i, msg := range msgs0 {
-				if asString(msg["id"]) == cutoffMid {
-					base = msgs0[:i]
-					break
-				}
-			}
-		}
-		for _, msg := range base {
-			if asString(msg["role"]) == "assistant" && truthy(msg["pending"]) {
-				continue
-			}
-			history = append(history, msg)
-		}
+		history = buildLinearHistory(msgs0, job)
 	}
 	return limitHistoryGo(history, 40)
+}
+
+func buildBranchHistory(msgs0 []map[string]any, job map[string]any) []map[string]any {
+	byID := map[string]map[string]any{}
+	for _, msg := range msgs0 {
+		if id := strings.TrimSpace(asString(msg["id"])); id != "" {
+			byID[id] = msg
+		}
+	}
+	tailMid := branchTailMid(msgs0, byID, strings.TrimSpace(asString(job["assistantMid"])))
+	var history []map[string]any
+	seen := map[string]bool{}
+	for tailMid != "" && !seen[tailMid] {
+		seen[tailMid] = true
+		msg := byID[tailMid]
+		if msg == nil {
+			break
+		}
+		if asString(msg["role"]) != "assistant" || !truthy(msg["pending"]) {
+			history = append(history, msg)
+		}
+		tailMid = strings.TrimSpace(asString(msg["parentMid"]))
+	}
+	reverseMessages(history)
+	return history
+}
+
+func branchTailMid(msgs0 []map[string]any, byID map[string]map[string]any, assistantMid string) string {
+	if assistantMsg := byID[assistantMid]; assistantMsg != nil {
+		if tailMid := strings.TrimSpace(asString(assistantMsg["parentMid"])); tailMid != "" {
+			return tailMid
+		}
+	}
+	for i := len(msgs0) - 1; i >= 0; i-- {
+		if asString(msgs0[i]["role"]) == "user" {
+			return strings.TrimSpace(asString(msgs0[i]["id"]))
+		}
+	}
+	return ""
+}
+
+func buildLinearHistory(msgs0 []map[string]any, job map[string]any) []map[string]any {
+	base := msgs0
+	if cutoffMid := strings.TrimSpace(asString(job["cutoffMid"])); cutoffMid != "" {
+		for i, msg := range msgs0 {
+			if asString(msg["id"]) == cutoffMid {
+				base = msgs0[:i]
+				break
+			}
+		}
+	}
+	history := make([]map[string]any, 0, len(base))
+	for _, msg := range base {
+		if asString(msg["role"]) == "assistant" && truthy(msg["pending"]) {
+			continue
+		}
+		history = append(history, msg)
+	}
+	return history
+}
+
+func reverseMessages(items []map[string]any) {
+	for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
+		items[i], items[j] = items[j], items[i]
+	}
 }
 
 func buildChatCompletionsRequest(baseURL, apiKey, modelID string, messages []map[string]any, temperature float64, stream bool) aiHTTPRequest {

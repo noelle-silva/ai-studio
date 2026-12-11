@@ -10,7 +10,7 @@ export function createGroupChatSync(deps: {
   getSplitMetaCache: () => any
   withSplitMetaWrite: <T>(fn: () => Promise<T>) => Promise<T>
 }) {
-  const { storage, getState, setState, loadSplitMeta, getSplitMetaCache, withSplitMetaWrite } = deps
+  const { storage, getState, loadSplitMeta, getSplitMetaCache, withSplitMetaWrite } = deps
 
   let uiLastMetaUpdatedAt = 0
   let uiChatSyncing = false

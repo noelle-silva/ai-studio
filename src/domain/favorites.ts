@@ -57,7 +57,7 @@ export function normalizeFavorites(raw: any) {
   const parentMap = new Map<string, string>()
   for (const f of folders) parentMap.set(String(f.id || ''), String(f.parentId || ''))
   for (const f of folders) {
-    let pid = String(f.parentId || '').trim()
+    const pid = String(f.parentId || '').trim()
     if (!pid || !folderIdSet.has(pid) || pid === String(f.id || '')) {
       f.parentId = ''
       continue

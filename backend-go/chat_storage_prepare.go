@@ -115,7 +115,7 @@ func (svc *service) copyImageIntoRoleChatPackage(folder string, chatID string, c
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, nil
+		return "", false, err
 	}
 	if _, err := os.Stat(oldPath); err != nil {
 		if os.IsNotExist(err) {

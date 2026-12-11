@@ -3,7 +3,7 @@ export function safeDirName(input: unknown, fallback: unknown) {
     .replace(/\s+/g, ' ')
     .trim()
   const base = raw || String(fallback || '未命名')
-  let s = base.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_')
+  let s = base.replace(/[<>:"/\\|?*\p{Cc}]/gu, '_')
   s = s.replace(/[. ]+$/g, '').trim()
   if (!s) s = String(fallback || '未命名')
 

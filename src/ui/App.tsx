@@ -14,7 +14,6 @@ import {
   DialogTitle,
   Divider,
   FormControl,
-  FormControlLabel,
   GlobalStyles,
   IconButton,
   InputAdornment,
@@ -51,8 +50,6 @@ import AttachFileIcon from '@mui/icons-material/AttachFile'
 import RefreshIcon from '@mui/icons-material/Refresh'
 import SettingsIcon from '@mui/icons-material/Settings'
 import StorageIcon from '@mui/icons-material/Storage'
-import ZoomInIcon from '@mui/icons-material/ZoomIn'
-import ZoomOutIcon from '@mui/icons-material/ZoomOut'
 import RestartAltIcon from '@mui/icons-material/RestartAlt'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
@@ -66,7 +63,6 @@ import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded'
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined'
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined'
 import UnfoldLessIcon from '@mui/icons-material/UnfoldLess'
-import { IMAGE_VIEWER_ZOOM_MAX, MERMAID_VIEWER_ZOOM_MAX, VIEWER_ZOOM_MIN } from '../core/viewerZoom'
 import { ApiKeyField } from './components/fields/ApiKeyField'
 import { useAiChatState } from './hooks/useAiChatState'
 import { useEvent } from './hooks/useEvent'
@@ -79,7 +75,6 @@ const isRenderableNode = (node: React.ReactNode): node is Exclude<React.ReactNod
 import { ConfirmDialog } from './dialogs/ConfirmDialog'
 import { MermaidDialog } from './dialogs/MermaidDialog'
 import { ImageDialog } from './dialogs/ImageDialog'
-import { RoleAvatarCropper } from './components/avatar/RoleAvatarCropper'
 import { StandaloneWindowControls, type WindowControlActions } from './components/StandaloneWindowControls'
 import { RolesSettingsPanel } from './settings/RolesSettingsPanel'
 import { AI_STUDIO_CHAT_ROOT_ID } from '../runtime/aiStudioGlobals'
@@ -543,16 +538,8 @@ export function AiChatApp(props: { controller: any; dataDirectory?: AiChatDataDi
   const userMessageCollapseEnabled = !!data?.settings?.userMessageCollapseEnabled
   const userMessageCollapseLines = clampNum(Number(data?.settings?.userMessageCollapseLines ?? 8), 1, 50)
   const attachSendLimitChars = clampNum(Number(data?.settings?.attachments?.sendLimitChars ?? 80000), 1000, 2000000)
-  const attachMaxFileSizeMbByKind0 = (data?.settings?.attachments as any)?.maxFileSizeMbByKind
-  const attachMaxFileSizeMbByKind = attachMaxFileSizeMbByKind0 && typeof attachMaxFileSizeMbByKind0 === 'object' ? attachMaxFileSizeMbByKind0 : {}
-  const attachMaxFileSizeMbTxt = clampNum(Number((attachMaxFileSizeMbByKind as any)?.txt ?? 10), 0, 2048)
-  const attachMaxFileSizeMbMd = clampNum(Number((attachMaxFileSizeMbByKind as any)?.md ?? 10), 0, 2048)
-  const attachMaxFileSizeMbPdf = clampNum(Number((attachMaxFileSizeMbByKind as any)?.pdf ?? 10), 0, 2048)
-  const attachMaxFileSizeMbDocx = clampNum(Number((attachMaxFileSizeMbByKind as any)?.docx ?? 10), 0, 2048)
-  const attachMaxFileSizeMbPpt = clampNum(Number((attachMaxFileSizeMbByKind as any)?.ppt ?? 10), 0, 2048)
   const stickersEnabled = !!data?.settings?.stickers?.enabled
   const stickerMap = data?.settings?.stickers?.map
-  const stickerCategories = Array.isArray(data?.settings?.stickers?.categories) ? data.settings.stickers.categories : []
   const bgAlpha = transparentChatBg ? Math.max(chatBgOpacity / 100, chatBgBlur > 0 ? 0.01 : 0) : 1
 
   const activeTargetKind = String((s.draft as any)?.activeTargetKind || (data?.ui as any)?.activeTargetKind || 'role') === 'group' ? 'group' : 'role'
@@ -1383,7 +1370,6 @@ export function AiChatApp(props: { controller: any; dataDirectory?: AiChatDataDi
     const gapY = Number(tl.gapY || 70)
     const pad = Number(tl.pad || 22)
     const maxDepth = Math.max(0, Math.floor(Number(tl.maxDepth || 0)))
-    const maxLane = Math.max(0, Number(tl.maxLane || 0))
 
     const stepDepthX = nodeW + gapX
     const stepDepthY = nodeH + gapY
@@ -1488,15 +1474,6 @@ export function AiChatApp(props: { controller: any; dataDirectory?: AiChatDataDi
       map.set(k, list)
     }
     return map
-  })()
-  const msgIndexById = (() => {
-    const m = new Map<string, number>()
-    for (let i = 0; i < allMessages.length; i++) {
-      const id = String(allMessages[i]?.id || '')
-      if (!id) continue
-      if (!m.has(id)) m.set(id, i)
-    }
-    return m
   })()
   const groupedAttMsgsByRootMid = (() => {
     const map = new Map<string, any[]>()

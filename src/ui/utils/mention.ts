@@ -8,7 +8,7 @@ export function findAtMentionTrigger(text: string, cursorIndex: number) {
 
   // Avoid matching emails like "a@b" by requiring a boundary before '@'.
   const prev = at > 0 ? t[at - 1] : ''
-  if (prev && !/[\s\n\r\t\(\（\[\【\{\《\<“"'、，。！？：；,\.!\?:;]/.test(prev)) return null
+  if (prev && !/[\s\n\r\t(（[【{《<“"'、，。！？：；,.!?:;]/.test(prev)) return null
 
   // Completed mention uses "@{...}" – don't reopen.
   const next = t[at + 1] || ''

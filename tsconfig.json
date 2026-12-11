@@ -16,5 +16,5 @@
     "noEmit": true,
     "jsx": "react-jsx"
   },
-  "include": ["src/studio", "src/vite-env.d.ts"]
+  "include": ["src/studio", "src/vite-env.d.ts", "src/testing", "src/ui/contracts"]
 }

@@ -135,8 +135,9 @@ func (svc *service) waitServiceFinal(params json.RawMessage) (string, error) {
 	if timeoutMs < 2000 {
 		timeoutMs = 2000
 	}
-	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
-	for time.Now().Before(deadline) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+	defer cancel()
+	for {
 		finalValue, err := svc.consumeAssistantFinalByMid(mid)
 		if err != nil {
 			return "", err
@@ -152,9 +153,14 @@ func (svc *service) waitServiceFinal(params json.RawMessage) (string, error) {
 			}
 			return text, nil
 		}
-		time.Sleep(120 * time.Millisecond)
+		timer := time.NewTimer(120 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return "", errors.New("AI 微服务请求超时（后台可能未启动或已卡住）")
+		case <-timer.C:
+		}
 	}
-	return "", errors.New("AI 微服务请求超时（后台可能未启动或已卡住）")
 }
 
 func (svc *service) cancelAssistant(params json.RawMessage) (map[string]bool, error) {

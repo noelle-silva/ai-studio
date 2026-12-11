@@ -1,0 +1,5 @@
+cognitive-complexity-threshold = 30
+
+disallowed-methods = [
+  { path = "std::thread::sleep", reason = "禁止在桌面外壳使用阻塞式 std::thread::sleep 掩盖时序问题；异步等待须走 tokio 定时或事件通知" },
+]

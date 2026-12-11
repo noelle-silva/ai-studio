@@ -1,6 +1,5 @@
 // AI Studio V2 controller: DI assembled from extracted modules.
-import { now, uid, esc, trimSlash, isHttpBaseUrl, clampTemp, normImagePaths, clamp } from '../core/utils'
-import { extractOpenAiDelta } from '../core/sse'
+import { now, uid, clamp } from '../core/utils'
 import { createDefaultAssistantRenderEngine } from '../render/assistantEngineDefault'
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
 import mammoth from 'mammoth/mammoth.browser'
@@ -8,7 +7,6 @@ import { extractPptMarkdown } from '../core/ppt'
 import { createAiChatInternalGateway } from '../gateway/createAiChatInternalGateway'
 import type { AiChatInternalGateway } from '../gateway/types'
 import type { AiChatCapabilities } from '../gateway/capabilities'
-import { UI_CHAT_UPDATED_NOTICE_KEY } from '../runtime/runtimeKeys'
 import { IMAGE_VIEWER_ZOOM_MAX, MERMAID_VIEWER_ZOOM_MAX, VIEWER_ZOOM_MIN } from '../core/viewerZoom'
 import type { AiChatController } from './types'
 import type { ChatSaveIntent } from '../domain/chatSaveIntent'
@@ -16,73 +14,21 @@ import type { ChatSaveIntent } from '../domain/chatSaveIntent'
 // ---- domain ----
 import {
   CHAT_ATTACHMENT_KINDS,
-  CHAT_MSG_GROUP_ROLES,
-  CHAT_BRANCHING_SCHEMA_VERSION,
-  CHAT_DEFAULT_BRANCH_ID,
-  CHAT_DEFAULT_BRANCH_NAME,
-  VERSION,
-  SPLIT_SCHEMA_VERSION,
-  SPLIT_META_KEY,
-  MAX_DRAFT_FILES,
-  MAX_DRAFT_FILE_BYTES,
   DEFAULT_ATTACH_MAX_FILE_MB,
   MAX_ATTACH_MAX_FILE_MB,
   DEFAULT_ATTACH_SEND_LIMIT_CHARS,
-  REF_IMG_PLACEHOLDER,
   NEW_ROLE_ID,
   NEW_GROUP_ID,
   DEFAULT_MERMAID_FIX_SYSTEM_PROMPT,
   DEFAULT_CHAT_TITLE_NAMING_SYSTEM_PROMPT,
   DEFAULT_STICKER_NAMING_SYSTEM_PROMPT,
 } from '../domain/constants'
-import { splitRoleKey, splitChatKey, splitGroupKey, splitGroupChatKey } from '../domain/storageKeys'
-import {
-  normalizeBranchId,
-  normalizeBranchName,
-  createDefaultChatBranching,
-  normalizeChatBranching,
-  rebuildLinearBranchingMessages,
-  fillMissingBranchIdsOnly,
-  touchActiveBranchHead,
-  repairChatLinearBranching,
-  ensureChatBranching,
-  ensureChatBranch,
-  setChatActiveBranchId,
-  setChatBranchHeadMid,
-  genUniqueBranchId,
-  findChatMessageById,
-  findPrevAssistantMidForAssistant,
-  findAssistantSiblingsByUserMid,
-  findChatBranch,
-} from '../domain/branching'
-import { normalizeMessageAttachments, normalizeMessageGroup } from '../domain/message'
-import { validateFavoriteFolderName } from '../domain/favoriteValidator'
-import { normalizeChatModelOverride, normalizeMessageModelRef, buildMessageModelRef } from '../domain/modelRefUtils'
+import { repairChatLinearBranching } from '../domain/branching'
 import { isAssistantGenerating } from '../domain/assistantRunState'
 import { moveListItemById, type ListMovePosition } from '../domain/listOrdering'
-import { detectDraftFileKind, addDraftFilePlaceholder, removeDraftFile, removeDraftImage as removeDraftImageFromList, fileExtLower } from '../domain/draftFileUtils'
+import { removeDraftFile, removeDraftImage as removeDraftImageFromList } from '../domain/draftFileUtils'
 import type { DraftFileKind, DraftFileItem, DraftImageItem } from '../domain/draftFileUtils'
-import { validateStickerCategoryName, validateStickerName, imageExtFromDataUrl } from '../domain/stickerValidator'
-import { favoriteChatRefKey, normalizeFavorites, collectFavoriteFolderSubtreeIds } from '../domain/favorites'
-import {
-  limitHistory,
-  looksLikeImageDataUrl,
-  escapeFence,
-  buildUserTextForOpenAi,
-  extractMermaidCodeFromAiReply,
-  tokenizeFencesForReplace,
-  replaceMermaidFenceOnce,
-  normalizeAiGeneratedChatTitle,
-  normalizeAiGeneratedStickerName,
-  buildChatTranscriptForTitle,
-} from '../domain/textProcessing'
-import {
-  normalizeSplitMeta,
-  defaultData,
-  normalizeData,
-  normalizeRenderSafetyPolicy,
-  normalizeMaxFileSizeMb,
-} from '../domain/dataNormalizers'
+import { validateStickerCategoryName, validateStickerName } from '../domain/stickerValidator'
 
 // ---- storage ----
 import { createChatWriteLock } from '../storage/chatWriteLock'
@@ -190,7 +136,6 @@ export function createAiChatControllerV2(deps: { capabilities: AiChatCapabilitie
   // ============================================================
   const uiCore = createUiCore()
   const { emit, subscribe, getVer } = uiCore
-  const ver = getVer
 
   // ============================================================
   // 3. SPLIT META CACHE (shared across modules)
@@ -201,7 +146,7 @@ export function createAiChatControllerV2(deps: { capabilities: AiChatCapabilitie
   // 4. ASSISTANT RENDERER
   // ============================================================
   const assistantRenderer = createDefaultAssistantRenderEngine(capabilities)
-  const { ensureRenderer, renderAssistantInto: renderAssistantIntoRaw, sanitizeHtml, sanitizeSvg } = assistantRenderer
+  const { ensureRenderer, renderAssistantInto: renderAssistantIntoRaw, sanitizeSvg } = assistantRenderer
 
   // ============================================================
   // 5. INLINE HELPERS
@@ -280,21 +225,6 @@ export function createAiChatControllerV2(deps: { capabilities: AiChatCapabilitie
     for (const m of msgs) {
       if (!m || typeof m !== 'object') continue
       if (isAssistantGenerating(m)) return true
-    }
-    return false
-  }
-
-  function chatHasPendingAssistantInBranch(chat: any, branchId: any, excludeMid?: any) {
-    const bid = normalizeBranchId(branchId || CHAT_DEFAULT_BRANCH_ID)
-    const ex = String(excludeMid || '').trim()
-    const msgs = Array.isArray(chat?.messages) ? chat.messages : []
-    for (const m of msgs) {
-      if (!m || typeof m !== 'object') continue
-      if (m.role !== 'assistant' || !isAssistantGenerating(m)) continue
-      const mid = String((m as any)?.id || '').trim()
-      if (ex && mid === ex) continue
-      const mb = normalizeBranchId((m as any)?.branchId || CHAT_DEFAULT_BRANCH_ID)
-      if (mb === bid) return true
     }
     return false
   }
@@ -391,7 +321,7 @@ export function createAiChatControllerV2(deps: { capabilities: AiChatCapabilitie
   // ============================================================
   // 6. STORAGE MODULES
   // ============================================================
-  const { chatWriteLockKey, withChatWriteLock, writeChatUpdatedNotice } = createChatWriteLock({
+  const { withChatWriteLock, writeChatUpdatedNotice } = createChatWriteLock({
     rtStorage: runtimeStorage,
   })
 
@@ -483,16 +413,9 @@ export function createAiChatControllerV2(deps: { capabilities: AiChatCapabilitie
     activeChat,
     clearPendingChat,
     clearPendingGroupChat,
-    ensureRoleDefaults,
-    ensureGroupsList,
     ensureGroupChatsBoxBare,
     ensureChatsBox,
     ensureChatsBoxBare,
-    createChatForRole,
-    createChatForGroup,
-    findChatByIds,
-    findGroupChatByIds,
-    pickChatModelRef,
   } = stateAccessors
 
   // ============================================================
@@ -592,7 +515,7 @@ export function createAiChatControllerV2(deps: { capabilities: AiChatCapabilitie
     uiRefImgCache,
     uiRefImgPending,
   })
-  const { shrinkImageDataUrl, readFileAsDataUrl, hydrateRefImages } = imageUtils
+  const { readFileAsDataUrl, hydrateRefImages } = imageUtils
   const pickImageFiles = api.files?.pickImages as ((maxCount?: number) => Promise<any[]>) | undefined
 
   // ============================================================
@@ -647,9 +570,6 @@ export function createAiChatControllerV2(deps: { capabilities: AiChatCapabilitie
     return { kind, targetId, chat, pendingChat, target: targetMessage }
   }
 
-  // placeholder for aiGenerateChatTitle, filled after aiServices is created
-  let aiGenerateChatTitleFn: ((rid: string, cid: string) => Promise<any>) | undefined
-
   const mermaidUi = createMermaidUi({
     getState: () => state,
     assistantRenderer,
@@ -665,7 +585,6 @@ export function createAiChatControllerV2(deps: { capabilities: AiChatCapabilitie
   })
   const {
     renderAssistantInto: _mermaidRenderAssistantInto,
-    mermaidItemsFromDom,
     applyMermaidScaleDom,
     renderMermaidModalDom,
     openMermaidViewer: mermaidOpenViewer,
@@ -702,10 +621,7 @@ export function createAiChatControllerV2(deps: { capabilities: AiChatCapabilitie
     renameChatTitle: (rid: string, cid: string, title: string) => renameChatTitleFn(rid, cid, title),
     renameGroupChatTitle: (gid: string, cid: string, title: string) => renameGroupChatTitleFn(gid, cid, title),
   })
-  const { requestOpenAiChatOnce, aiFixMermaidInMessage, aiGenerateChatTitle, aiGenerateGroupChatTitle, aiGenerateStickerName } = aiServices
-
-  // Fill the placeholder
-  aiGenerateChatTitleFn = aiGenerateChatTitle
+  const { aiFixMermaidInMessage, aiGenerateChatTitle, aiGenerateGroupChatTitle, aiGenerateStickerName } = aiServices
 
   // ============================================================
   // 15. ENTITY EDITORS
@@ -747,18 +663,10 @@ export function createAiChatControllerV2(deps: { capabilities: AiChatCapabilitie
     saveProviderInlineEditor,
     createProvider,
     deleteProvider,
-    createChatForActiveRole,
-    createChatForActiveGroup,
     createChatForActiveTarget,
-    pickChatForActiveRole,
-    pickChatForActiveGroup,
     pickChatForActiveTarget,
     renameChatTitle,
     renameGroupChatTitle,
-    collectChatImagePathSet,
-    collectOtherChatsImagePathSet,
-    collectOtherChatsImagePathSetForGroup,
-    deleteChatImages,
     deleteChatForRole,
     deleteChatForGroup,
   } = entityEditors
@@ -792,12 +700,9 @@ export function createAiChatControllerV2(deps: { capabilities: AiChatCapabilitie
     addDraftImagesFromFiles,
     addDraftFilesFromFiles,
     sendChat,
-    sendGroupChat,
     stopSending,
     regenerateAssistantMessage,
-    regenerateGroupAssistantMessage,
     replyFromUserMessage,
-    replyFromUserMessageInGroup,
     createParallelBranchFromAssistantMessage,
     switchBranchByAssistantSibling,
     setActiveBranch,
@@ -845,7 +750,7 @@ export function createAiChatControllerV2(deps: { capabilities: AiChatCapabilitie
     },
     save,
   })
-  const { startUiPollers, stopUiPollers, uiPollTick, syncActiveRoleChatsFromStorage, syncActiveTargetChatsFromStorage, syncChatByIdFromStorage, syncGroupChatByIdFromStorage, applyChatUpdatedNoticeOnce, reapplyUiStreamCache } = uiPolling
+  const { startUiPollers, stopUiPollers } = uiPolling
 
   // ============================================================
   // 19. EVENT HANDLERS
@@ -895,10 +800,10 @@ export function createAiChatControllerV2(deps: { capabilities: AiChatCapabilitie
     clearChatModelOverride: () => {},
     setChatModelOverride: () => {},
     refreshModels: (pid: string, force: boolean) => refreshModels(pid, force),
-    setSideTab: (tab: string) => {},
-    setActiveRole: (rid: string) => {},
-    setActiveGroup: (gid: string) => {},
-    setActiveChat: (cid: string) => {},
+    setSideTab: () => {},
+    setActiveRole: () => {},
+    setActiveGroup: () => {},
+    setActiveChat: () => {},
     hydrateRefImages,
   }
 
@@ -910,7 +815,7 @@ export function createAiChatControllerV2(deps: { capabilities: AiChatCapabilitie
     showToast: api.ui?.showToast,
     clipboard: api.clipboard,
   })
-  const { onClick, onWheel, onMouseDown, onInput, onChange, onKeyDown, onPaste, cancelMermaidDrag: evCancelMermaidDrag } = eventHandlers
+  const { cancelMermaidDrag: evCancelMermaidDrag } = eventHandlers
 
   async function addStickersFromPickedImages(categoryName: any, pickedItems: any) {
     if (!state.data) return

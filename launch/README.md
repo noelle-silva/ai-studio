@@ -48,7 +48,7 @@ eucli-inst run --manifest launch/eucli-inst.toml --var backend_exe=src-tauri/bin
 
 ```text
 eucli-inst validate --manifest launch/eucli-inst-desktop.toml
-eucli-inst up --manifest launch/eucli-inst-desktop.toml --var app_dir=dist-app/v5-windows
+eucli-inst up --manifest launch/eucli-inst-desktop.toml --var app_dir=dist-app/v5-windows/package
 ```
 
 <!-- edm-dep: launch/launch.example.json @ 997f91243c1c -->

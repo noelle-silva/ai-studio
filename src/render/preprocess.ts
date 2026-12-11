@@ -217,7 +217,7 @@ function replaceMathInPlainText(input: string, acc: PreprocessedMath[]) {
   s = s.replace(/\\\(\s*([\s\S]*?)\s*\\\)/g, (_m, tex) => stash(String(tex || '').trim(), false))
 
   // inline: $...$（做一点防误判：必须像“公式”）
-  s = s.replace(/\$([^\$\n]+?)\$/g, (m, tex) => {
+  s = s.replace(/\$([^$\n]+?)\$/g, (m, tex) => {
     const t = String(tex || '').trim()
     if (!t) return m
     if (!/[A-Za-z\\]|[_^]/.test(t)) return m

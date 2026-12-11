@@ -289,7 +289,7 @@ export function MermaidDialog(props: { open: boolean; controller: any; mermaid: 
   const onStageClick = useEvent((e: React.MouseEvent) => {
     if (!open || !svg) return
     if (!(e.target instanceof Element)) return
-    if (e.target.closest('button,[role=\"button\"]')) return
+    if (e.target.closest('button,[role="button"]')) return
     if (dragMovedRef.current) return
 
     const el = stageElRef.current

@@ -17,3 +17,9 @@ getrandom = "0.3"
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+
+[lints.clippy]
+cognitive_complexity = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"

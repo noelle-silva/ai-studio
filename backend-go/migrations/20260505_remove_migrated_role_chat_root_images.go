@@ -103,7 +103,7 @@ func collectRolePackageImageRefs(chat map[string]any) []string {
 func removeLegacyRootImageIfSamePayload(dataDir string, packageRelPath string) error {
 	packagePath, _, err := imagePathForRel(dataDir, packageRelPath)
 	if err != nil {
-		return nil
+		return err
 	}
 	packagePayload, err := os.ReadFile(packagePath)
 	if err != nil {

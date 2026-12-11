@@ -198,7 +198,7 @@ export function normalizeAiGeneratedStickerName(input: any) {
 
   s = s.replace(/^(名称|表情名|建议名称|建议表情名)\s*[:：]\s*/i, '').trim()
   s = s.replace(/^["'""'']+|["'""'']+$/g, '').trim()
-  s = s.replace(/[\/\\\]\r\n]/g, '_').trim()
+  s = s.replace(/[/\\\]\r\n]/g, '_').trim()
   s = s.replace(/\s+/g, ' ').trim()
   if (s.length > 80) s = s.slice(0, 80).trim()
   return s

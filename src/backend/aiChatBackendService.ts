@@ -42,7 +42,6 @@ export function createAiChatBackendService(opts: {
     await updateStoredChatIndexEntry(cap.storage, kind, targetId, chatId, { updatedAt: Number(updatedAt || 0) })
   }
 
-  let gateway: ReturnType<typeof createAiChatInternalGateway>
   const patchOps = createPatchOperations({
     getState: () => ({ data: null }),
     storage: cap.storage,
@@ -54,7 +53,7 @@ export function createAiChatBackendService(opts: {
     repairChatLinearBranching,
   })
 
-  gateway = createAiChatInternalGateway({
+  const gateway = createAiChatInternalGateway({
     runtime: 'background',
     store: cap.runtimeStorage,
     net: cap.net,

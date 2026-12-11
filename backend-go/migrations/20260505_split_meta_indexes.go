@@ -243,7 +243,7 @@ func moveGroupChatImagesIntoPackage(dataDir string, folder string, chatID string
 func copyGroupChatImageIntoPackage(dataDir string, folder string, chatID string, currentRel string, usedNames map[string]bool, copiedBySource map[string]string, refCounts map[string]int) (string, bool, error) {
 	oldPath, _, err := imagePathForRel(dataDir, currentRel)
 	if err != nil {
-		return "", false, nil
+		return "", false, err
 	}
 	if cached := copiedBySource[strings.ToLower(currentRel)]; cached != "" {
 		if decrementImageRefCount(refCounts, currentRel) <= 0 {

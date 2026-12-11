@@ -11,7 +11,7 @@ struct NativeDialogGuard {
 impl Drop for NativeDialogGuard {
     fn drop(&mut self) {
         NATIVE_DIALOG_DEPTH
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |depth| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |depth| {
                 depth.checked_sub(1)
             })
             .expect("native dialog depth underflow");

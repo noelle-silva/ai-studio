@@ -1,11 +1,7 @@
-import { now, uid, trimSlash, isHttpBaseUrl, clampTemp, normImagePaths } from '../core/utils'
-import { CHAT_DEFAULT_BRANCH_ID, CHAT_ATTACHMENT_KINDS } from '../domain/constants'
+import { trimSlash, isHttpBaseUrl, clampTemp, normImagePaths } from '../core/utils'
 import { normalizeMessageAttachments } from '../domain/message'
 import { isAssistantGenerating } from '../domain/assistantRunState'
-import {
-  normalizeBranchId,
-  normalizeChatBranching,
-} from '../domain/branching'
+import { normalizeBranchId } from '../domain/branching'
 import { splitRoleKey, splitChatKey, splitGroupKey, splitGroupChatKey } from '../domain/storageKeys'
 import { loadProvidersFromStorage, loadSplitMetaSnapshot } from '../storage/splitIndexes'
 

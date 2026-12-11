@@ -43,7 +43,7 @@ export function sseFeed(state: any, chunkText: any, onJson: ((json: any) => void
     }
 
     // 先处理本块 JSON（可能包含最后一段 delta），再根据 finish_reason 判定是否结束。
-    onJson && onJson(json)
+    if (onJson) onJson(json)
 
     // OpenAI 兼容实现常见差异：不发送 [DONE]，而是在最后一块 JSON 中携带 finish_reason。
     // 若只等 [DONE] 或连接 close，会出现“内容已完整但 pending 一直不结束”。

@@ -25,7 +25,6 @@ import type { AiChatInternalGateway } from '../gateway/types'
 import { groupChatImageRelPath, roleFolderName, roleChatImageRelPath } from '../domain/storageKeys'
 import {
   beginAssistantRun,
-  checkpointAssistantRun,
   finishAssistantRun,
   isAssistantRunSignalCurrent,
   normalizeAssistantRunSignal,
@@ -104,10 +103,6 @@ export function createChatOperations(deps: {
 
   function assistantGenerationId(message: any) {
     return String(message?.assistantRun?.generationId || '').trim()
-  }
-
-  function checkpointAssistantMessage(message: any, content: unknown) {
-    return checkpointAssistantRun(message, content, now())
   }
 
   function finishAssistantMessage(message: any, content: unknown, status: 'succeeded' | 'failed' | 'canceled' = 'succeeded') {
@@ -565,7 +560,7 @@ export function createChatOperations(deps: {
       const t = String(text || '')
       if (!t) return [] as string[]
       const out: string[] = []
-      const re = /@\{([^\}\r\n]{1,80})\}/g
+      const re = /@\{([^}\r\n]{1,80})\}/g
       let m: RegExpExecArray | null = null
       while ((m = re.exec(t))) {
         const name = String(m[1] || '').trim()
@@ -1359,7 +1354,7 @@ export function createChatOperations(deps: {
       const t = String(text || '')
       if (!t) return [] as string[]
       const out: string[] = []
-      const re = /@\{([^\}\r\n]{1,80})\}/g
+      const re = /@\{([^}\r\n]{1,80})\}/g
       let m: RegExpExecArray | null = null
       while ((m = re.exec(t))) {
         const name = String(m[1] || '').trim()

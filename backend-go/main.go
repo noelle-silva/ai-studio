@@ -34,42 +34,6 @@ type responseFrame struct {
 	Error  map[string]any `json:"error,omitempty"`
 }
 
-type studioData struct {
-	SchemaVersion int            `json:"schemaVersion"`
-	State         map[string]any `json:"state"`
-	Conversations []conversation `json:"conversations"`
-	Providers     []provider     `json:"providers"`
-	UpdatedAt     int64          `json:"updatedAt"`
-}
-
-type conversation struct {
-	ID        string         `json:"id"`
-	Title     string         `json:"title"`
-	Messages  []message      `json:"messages"`
-	CreatedAt int64          `json:"createdAt"`
-	UpdatedAt int64          `json:"updatedAt"`
-	Meta      map[string]any `json:"meta,omitempty"`
-}
-
-type message struct {
-	ID        string         `json:"id"`
-	Role      string         `json:"role"`
-	Content   string         `json:"content"`
-	CreatedAt int64          `json:"createdAt"`
-	Meta      map[string]any `json:"meta,omitempty"`
-}
-
-type provider struct {
-	ID        string         `json:"id"`
-	Name      string         `json:"name"`
-	Kind      string         `json:"kind"`
-	BaseURL   string         `json:"baseUrl,omitempty"`
-	Models    []string       `json:"models"`
-	CreatedAt int64          `json:"createdAt"`
-	UpdatedAt int64          `json:"updatedAt"`
-	Meta      map[string]any `json:"meta,omitempty"`
-}
-
 type service struct {
 	dataDir string
 	ai      *aiRunQueue
@@ -127,7 +91,7 @@ func run() error {
 }
 
 func handleConnection(conn *websocket.Conn, svc *service) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	for {
 		var frame requestFrame
 		if err := conn.ReadJSON(&frame); err != nil {
@@ -285,154 +249,6 @@ func (svc *service) saveStateCompat(params json.RawMessage) (map[string]bool, er
 	return svc.storageSet(json.RawMessage(fmt.Sprintf(`{"key":"studio/state","value":%s}`, string(data))))
 }
 
-func (svc *service) load() (studioData, error) {
-	legacyFile := svc.legacyStudioFilePath()
-	if err := os.MkdirAll(filepath.Dir(legacyFile), 0o755); err != nil {
-		return studioData{}, err
-	}
-	rawBytes, err := os.ReadFile(legacyFile)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return studioData{}, err
-	}
-	if errors.Is(err, os.ErrNotExist) || strings.TrimSpace(string(rawBytes)) == "" {
-		data := defaultStudioData()
-		return data, svc.save(data)
-	}
-
-	var data studioData
-	if err := json.Unmarshal(rawBytes, &data); err != nil {
-		return studioData{}, err
-	}
-	return normalizeData(data), nil
-}
-
-func (svc *service) save(data studioData) error {
-	legacyFile := svc.legacyStudioFilePath()
-	if err := os.MkdirAll(filepath.Dir(legacyFile), 0o755); err != nil {
-		return err
-	}
-	normalized := normalizeData(data)
-	normalized.UpdatedAt = nowMs()
-	payload, err := json.MarshalIndent(normalized, "", "  ")
-	if err != nil {
-		return err
-	}
-	payload = append(payload, '\n')
-	return atomicWriteFile(legacyFile, payload, 0o644)
-}
-
-func (svc *service) saveState(params json.RawMessage) (map[string]any, error) {
-	data, err := svc.load()
-	if err != nil {
-		return nil, err
-	}
-	var payload map[string]any
-	if err := json.Unmarshal(params, &payload); err != nil {
-		return nil, err
-	}
-	state, _ := payload["state"].(map[string]any)
-	if state == nil {
-		state = payload
-	}
-	data.State = state
-	return data.State, svc.save(data)
-}
-
-func (svc *service) createConversation(params json.RawMessage) ([]conversation, error) {
-	data, err := svc.load()
-	if err != nil {
-		return nil, err
-	}
-	var payload map[string]any
-	_ = json.Unmarshal(params, &payload)
-	now := nowMs()
-	item := conversation{
-		ID:        safeID(asString(payload["id"]), "conv"),
-		Title:     defaultString(asString(payload["title"]), "新对话"),
-		Messages:  []message{},
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-	data.Conversations = append(data.Conversations, item)
-	return data.Conversations, svc.save(data)
-}
-
-func (svc *service) updateConversation(params json.RawMessage) ([]conversation, error) {
-	data, err := svc.load()
-	if err != nil {
-		return nil, err
-	}
-	var payload map[string]any
-	_ = json.Unmarshal(params, &payload)
-	id := strings.TrimSpace(asString(payload["id"]))
-	if id == "" {
-		return nil, errors.New("id is required")
-	}
-	for i := range data.Conversations {
-		if data.Conversations[i].ID != id {
-			continue
-		}
-		if title := strings.TrimSpace(asString(payload["title"])); title != "" {
-			data.Conversations[i].Title = title
-		}
-		if rawMessages, ok := payload["messages"]; ok {
-			data.Conversations[i].Messages = normalizeMessages(rawMessages)
-		}
-		data.Conversations[i].UpdatedAt = nowMs()
-		return data.Conversations, svc.save(data)
-	}
-	return nil, fmt.Errorf("会话不存在：%s", id)
-}
-
-func (svc *service) deleteConversation(params json.RawMessage) ([]conversation, error) {
-	data, err := svc.load()
-	if err != nil {
-		return nil, err
-	}
-	var payload map[string]any
-	_ = json.Unmarshal(params, &payload)
-	id := strings.TrimSpace(asString(payload["id"]))
-	if id == "" {
-		return nil, errors.New("id is required")
-	}
-	next := make([]conversation, 0, len(data.Conversations))
-	for _, item := range data.Conversations {
-		if item.ID != id {
-			next = append(next, item)
-		}
-	}
-	data.Conversations = next
-	return data.Conversations, svc.save(data)
-}
-
-func (svc *service) saveProvider(params json.RawMessage) ([]provider, error) {
-	data, err := svc.load()
-	if err != nil {
-		return nil, err
-	}
-	var payload map[string]any
-	_ = json.Unmarshal(params, &payload)
-	now := nowMs()
-	item := provider{
-		ID:        safeID(asString(payload["id"]), "provider"),
-		Name:      defaultString(asString(payload["name"]), "未命名 Provider"),
-		Kind:      defaultString(asString(payload["kind"]), "openai-compatible"),
-		BaseURL:   strings.TrimSpace(asString(payload["baseUrl"])),
-		Models:    normalizeStringList(payload["models"]),
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-	for i := range data.Providers {
-		if data.Providers[i].ID == item.ID {
-			item.CreatedAt = data.Providers[i].CreatedAt
-			data.Providers[i] = item
-			return data.Providers, svc.save(data)
-		}
-	}
-	data.Providers = append(data.Providers, item)
-	return data.Providers, svc.save(data)
-}
-
 func (svc *service) storageGet(params json.RawMessage) (any, error) {
 	key := requestKey(params)
 	return svc.storageGetByKey(key)
@@ -559,37 +375,6 @@ func (svc *service) imageDelete(params json.RawMessage) (map[string]bool, error)
 		return nil, err
 	}
 	return map[string]bool{"ok": true}, nil
-}
-
-func defaultStudioData() studioData {
-	now := nowMs()
-	return studioData{
-		SchemaVersion: 1,
-		State:         map[string]any{},
-		Conversations: []conversation{},
-		Providers:     []provider{},
-		UpdatedAt:     now,
-	}
-}
-
-func normalizeData(data studioData) studioData {
-	if data.SchemaVersion <= 0 {
-		data.SchemaVersion = 1
-	}
-	if data.State == nil {
-		data.State = map[string]any{}
-	}
-	if data.Conversations == nil {
-		data.Conversations = []conversation{}
-	}
-	if data.Providers == nil {
-		data.Providers = []provider{}
-	}
-	return data
-}
-
-func (svc *service) legacyStudioFilePath() string {
-	return filepath.Join(svc.dataDir, "studio.json")
 }
 
 func (svc *service) storageDir() string {
@@ -802,63 +587,10 @@ func randomImageName(ext string) string {
 	return fmt.Sprintf("%x%s", buf, ext)
 }
 
-func normalizeMessages(raw any) []message {
-	list, ok := raw.([]any)
-	if !ok {
-		return []message{}
-	}
-	now := nowMs()
-	items := make([]message, 0, len(list))
-	for _, entry := range list {
-		m, ok := entry.(map[string]any)
-		if !ok {
-			continue
-		}
-		items = append(items, message{
-			ID:        safeID(asString(m["id"]), "msg"),
-			Role:      defaultString(asString(m["role"]), "user"),
-			Content:   asString(m["content"]),
-			CreatedAt: asInt64(m["createdAt"], now),
-		})
-	}
-	return items
-}
-
 func requestKey(params json.RawMessage) string {
 	var payload map[string]any
 	_ = json.Unmarshal(params, &payload)
 	return strings.TrimSpace(asString(payload["key"]))
-}
-
-func normalizeStringList(raw any) []string {
-	list, ok := raw.([]any)
-	if !ok {
-		return []string{}
-	}
-	items := make([]string, 0, len(list))
-	for _, item := range list {
-		value := strings.TrimSpace(asString(item))
-		if value != "" {
-			items = append(items, value)
-		}
-	}
-	return items
-}
-
-func safeID(raw string, prefix string) string {
-	id := strings.TrimSpace(raw)
-	if id != "" {
-		return id
-	}
-	return fmt.Sprintf("%s-%d", prefix, nowMs())
-}
-
-func defaultString(raw string, fallback string) string {
-	value := strings.TrimSpace(raw)
-	if value == "" {
-		return fallback
-	}
-	return value
 }
 
 func firstNonEmptyString(values ...any) string {

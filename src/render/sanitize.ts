@@ -50,7 +50,7 @@ export function createHtmlSanitizer(domPurifyHooked: BoolRef) {
         const idx = p.indexOf(':')
         if (idx <= 0) continue
         const key = p.slice(0, idx).trim().toLowerCase()
-        let value = p.slice(idx + 1).trim()
+        const value = p.slice(idx + 1).trim()
         if (!key || !value) continue
 
         const v = value.toLowerCase()

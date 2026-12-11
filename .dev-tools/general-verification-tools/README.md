@@ -43,4 +43,4 @@ eucli-run run ai-studio verify-static
 
 封装统一使用 `ProcessStartInfo('cmd.exe')` `/d /c` 的无插值命令形态：只按动作名从 `eucli-run.json` 取值，不做 PowerShell 变量插值，失败立即透传退出码。因此任意封装都可以安全地嵌套引用其他封装；也可在仓库根直接以 `pwsh` 执行同名动作命令完成同样演练。
 
-<!-- edm-dep: eucli-run.json @ 6138996dcb3c -->
+<!-- edm-dep: eucli-run.json @ 96e6b4467ffc -->

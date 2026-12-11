@@ -26,5 +26,15 @@ pnpm exec tsc --noEmit
 pnpm test
 ```
 
+测试数据生成器与真机端到端验收：
+
+```powershell
+node .dev-tools/eucli-testdata/cli.mjs list --json
+node --test ".dev-tools/eucli-testdata/tests/**/*.test.mjs" ".dev-tools/general-verification-tools/verify-testdata/**/*.test.mjs"
+node .dev-tools/general-verification-tools/verify-testdata/run.mjs
+```
+
+完整闭环（静态、单测、界面快检、测试数据真机与桌面静默实机）由 `eucli-run` 的 `verify-all` 动作统一编排。
+
 <!-- edm-dep: package.json @ 6138996dcb3c -->
 <!-- edm-dep: fw-app.json @ c26785c45b6d -->

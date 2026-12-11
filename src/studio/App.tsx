@@ -6,7 +6,7 @@ import { AiChatApp } from '../ui/App'
 import { StandaloneWindowControls, type WindowControlActions } from '../ui/components/StandaloneWindowControls'
 import type { AiChatController } from '../controller/types'
 import { AI_STUDIO_CHAT_ROOT_ID } from '../runtime/aiStudioGlobals'
-import { createAiChatAppRuntime, type AiChatAppRuntime } from './aiChatAppHost'
+import { createAiChatAppRuntime, isTauriRuntime, readAiStudioDevEndpoint, type AiChatAppRuntime, type AiStudioDevEndpoint } from './aiChatAppHost'
 
 type DataDirStatus = {
   dataDir: string
@@ -14,6 +14,24 @@ type DataDirStatus = {
   configuredDataDir?: string | null
   writable: boolean
   error?: string | null
+}
+
+function devDataDirStatus(endpoint: AiStudioDevEndpoint): DataDirStatus {
+  return {
+    dataDir: endpoint.dataDir,
+    defaultDataDir: endpoint.dataDir,
+    writable: true,
+    error: null,
+  }
+}
+
+function failedDataDirStatus(error: unknown): DataDirStatus {
+  return {
+    dataDir: '',
+    defaultDataDir: '',
+    writable: false,
+    error: String((error as any)?.message || error || '读取数据目录状态失败'),
+  }
 }
 
 type BootStatus = 'booting' | 'ready' | 'error'
@@ -28,12 +46,20 @@ type FwLaunchInfo = {
   mode: string
 }
 
-const TAURI_WINDOW = getCurrentWindow()
+function getTauriWindowSafe() {
+  try {
+    return getCurrentWindow()
+  } catch {
+    return null
+  }
+}
+
+const TAURI_WINDOW = getTauriWindowSafe()
 
 const WINDOW_CONTROL_ACTIONS: WindowControlActions = {
-  minimize: () => TAURI_WINDOW.minimize(),
-  toggleMaximize: () => TAURI_WINDOW.toggleMaximize(),
-  closeToTray: () => invoke('hide_to_tray'),
+  minimize: () => TAURI_WINDOW?.minimize?.(),
+  toggleMaximize: () => TAURI_WINDOW?.toggleMaximize?.(),
+  closeToTray: () => (TAURI_WINDOW ? invoke('hide_to_tray') : Promise.resolve()),
 }
 
 function commandLabel(command: string | null | undefined) {
@@ -70,12 +96,9 @@ export function App() {
   }, [])
 
   const refreshDataDirStatus = React.useCallback(async (isCancelled: () => boolean = () => false) => {
-    const status = await invoke<DataDirStatus>('data_dir_status').catch(error => ({
-      dataDir: '',
-      defaultDataDir: '',
-      writable: false,
-      error: String((error as any)?.message || error || '读取数据目录状态失败'),
-    }))
+    const status = import.meta.env.DEV && !isTauriRuntime()
+      ? await readAiStudioDevEndpoint().then(devDataDirStatus).catch(failedDataDirStatus)
+      : await invoke<DataDirStatus>('data_dir_status').catch(failedDataDirStatus)
     if (!isCancelled()) setDataDirStatus(status)
     return status
   }, [])
@@ -91,7 +114,7 @@ export function App() {
     try {
       const runtime = await createAiChatAppRuntime({
         showToast,
-        onBack: () => getCurrentWindow().hide(),
+        onBack: () => getTauriWindowSafe()?.hide(),
       })
       if (isCancelled() || runtimeVersionRef.current !== runtimeVersion) {
         runtime.dispose()
@@ -151,20 +174,22 @@ export function App() {
 
     async function boot() {
       try {
-        const info = await invoke<FwLaunchInfo>('fw_launch_info').catch(() => null)
-        if (disposed) return
-        if (!disposed && info) setLaunchInfo(normalizeLaunchInfo(info))
-        const command = await invoke<string | null>('fw_initial_command').catch(() => null)
-        if (disposed) return
-        if (!disposed) handleCommand(command)
-        const removeCommandListener = await listen<{ command?: string }>('fw-app-command', event => handleCommand(event.payload?.command))
-        if (disposed) {
-          removeCommandListener()
-          return
+        if (isTauriRuntime()) {
+          const info = await invoke<FwLaunchInfo>('fw_launch_info').catch(() => null)
+          if (disposed) return
+          if (!disposed && info) setLaunchInfo(normalizeLaunchInfo(info))
+          const command = await invoke<string | null>('fw_initial_command').catch(() => null)
+          if (disposed) return
+          if (!disposed) handleCommand(command)
+          const removeCommandListener = await listen<{ command?: string }>('fw-app-command', event => handleCommand(event.payload?.command))
+          if (disposed) {
+            removeCommandListener()
+            return
+          }
+          unlisten = removeCommandListener
+          await invoke('app_ready').catch(() => {})
+          if (disposed) return
         }
-        unlisten = removeCommandListener
-        await invoke('app_ready').catch(() => {})
-        if (disposed) return
         await refreshDataDirStatus(() => disposed)
         if (disposed) return
         if (!disposed) setBootStatus('booting')
@@ -174,7 +199,7 @@ export function App() {
         setBootStatus('error')
         setBootError(String(error?.message || error || 'AI Studio 启动失败'))
         await refreshDataDirStatus(() => disposed)
-        await invoke('app_ready').catch(() => {})
+        if (isTauriRuntime()) await invoke('app_ready').catch(() => {})
       }
     }
 
@@ -277,7 +302,7 @@ function BootFallback(props: {
     const target = event.target
     if (!(target instanceof HTMLElement)) return
     if (target.closest('button, a, input, textarea, select, [role="button"], [data-window-controls="true"]')) return
-    void TAURI_WINDOW.startDragging().catch(() => {})
+    void TAURI_WINDOW?.startDragging().catch(() => {})
   }, [])
 
   return (

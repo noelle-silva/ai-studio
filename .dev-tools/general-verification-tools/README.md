@@ -10,6 +10,8 @@
 | --- | --- | --- |
 | [`verify-static-lint`](verify-static-lint/README.md) | `node .dev-tools/general-verification-tools/verify-static-lint/run.mjs` | 三语言统一静态检查：`tsc --noEmit`、`eslint .`、Go `golangci-lint`、Rust `cargo clippy -- -D warnings`；`--rust-test` 复用同一零污染保护执行 Rust 单测 |
 | [`verify-secret-scan`](verify-secret-scan/README.md) | `node .dev-tools/general-verification-tools/verify-secret-scan/run.mjs` | 静态密钥扫描：以仓根 `.gitleaks.toml`（继承上游默认规则集）扫描工作树、暂存区与全量历史，命中内容强制脱敏 |
+| [`verify-ui-light`](verify-ui-light/README.md) | `node .dev-tools/general-verification-tools/verify-ui-light/run.mjs` | 轻量快检档界面验收：`eucli-inst` 托管隔离的 Go 侧车与 Vite 开发服务器，无头 `playwright-cli` 完成真实界面交互与持久化回环 |
+| [`verify-desktop-silent`](verify-desktop-silent/README.md) | `node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs` | 完整静默实机档验收：临时目录组装独立桌面副本，静默拉起真实 Tauri 客户端，经 WebView2 CDP 完成运行时、静默窗口、隔离与退出回收核验 |
 
 ## `eucli-run` 封装入口
 
@@ -19,6 +21,8 @@
 | --- | --- | --- |
 | `verify-static` | `atom-static-lint` → `atom-secret-scan` → `atom-version-check` | 静态检查、密钥扫描与版本一致性 |
 | `verify-unit` | `atom-test-build` → `atom-test-unit` → `atom-test-go` → `atom-test-rust` → `atom-test-secret-scan` | 全部构建脚本单测、前端单测、Go/Rust 单测与密钥扫描单测 |
+
+界面两档原子也可按动作名单独直调：`atom-ui-light`、`atom-desktop-silent`。
 
 在仓库根运行封装：
 

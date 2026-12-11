@@ -1,0 +1,21 @@
+version = 1
+app = "ai-studio"
+
+[resources]
+ports = ["web"]
+dirs = ["data", "temp", "logs", "evidence"]
+
+[env]
+AI_STUDIO_HARNESS_WEB_PORT = "{{port.web}}"
+AI_STUDIO_HARNESS_DATA_DIR = "{{dir.data}}"
+AI_STUDIO_HARNESS_TEMP_DIR = "{{dir.temp}}"
+AI_STUDIO_HARNESS_BACKEND_EXE = "{{var.backend_exe}}"
+
+[[process]]
+name = "dev-web"
+cmd = ["node", "scripts/dev-web-harness.mjs"]
+ready = { http = "http://127.0.0.1:{{port.web}}/__ai_studio_dev_endpoint", timeout_ms = 60000 }
+
+[protect]
+paths = ["data"]
+git_clean = true

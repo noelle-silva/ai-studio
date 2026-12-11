@@ -220,7 +220,9 @@ function mulberry32(seed) {
 // 动作空间：至少 5 类权重化真实界面交互；reload 使用最低权重
 // ---------------------------------------------------------------------------
 
-const NAVIGATION_KEYS = ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'home', 'end', 'tab', 'escape']
+// playwright-cli 的 press 直接透传 page.keyboard.press，键名必须是 Playwright 认可的
+// 标准键（如 ArrowLeft / Tab / Escape），小写别名不会被归一化。
+const NAVIGATION_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Tab', 'Escape']
 
 const ACTIONS = [
   {

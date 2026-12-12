@@ -94,11 +94,15 @@ function main() {
   fs.mkdirSync(dataDir, { recursive: true })
   const runDir = assembleRunDir(sourceDir, tempDir, instance, dataDir)
   const appExe = path.join(runDir, APP_EXE_NAME)
+  const poisonWebviewDir = path.join(tempDir, 'poison-webview2-env')
+  fs.rmSync(poisonWebviewDir, { recursive: true, force: true })
 
   appChild = spawn(appExe, ['--fw-launched', '--fw-action', 'hide'], {
     cwd: runDir,
     env: {
       ...process.env,
+      // 故意注入外部毒化目录，验证桌面外壳会清理继承环境并按窗口级 data_directory 隔离。
+      WEBVIEW2_USER_DATA_FOLDER: poisonWebviewDir,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${cdpPort}`,
     },
     stdio: 'inherit',
